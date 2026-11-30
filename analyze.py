@@ -6,8 +6,9 @@ Gaps (per environment e, test = e's held-out paths):
   env(e)        = L_app(pooled | e) - L_app(fitted | e)        > 0 = pooling costs
 
 Fitted classes: Ridge (standardized) and HistGradientBoosting.  The pooled model
-is trained on all 45 environments' training paths, blind to the environment.
-Outputs results/gaps.csv, results/summary.json, figs/figA_visibility.svg+png,
+is trained on all environments' training paths, blind to the environment.
+Usage: python analyze.py [results_dir]   (default results)
+Outputs <results_dir>/gaps.csv, summary.json, figs/figA_visibility.svg+png,
 figs/figB_envgap.svg+png and a console sanity report.
 """
 import json, sys, time
@@ -20,17 +21,25 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 sys.path.insert(0, str(Path(__file__).parent))
-from sim import FEATURES, SCHEMA, VIS_FEATURES
+from sim import FEATURES, SCHEMA, VIS_FEATURES, policy_label
 
 HERE = Path(__file__).parent
-RES = HERE / "results"
-FIGS = HERE / "figs"
-FIGS.mkdir(exist_ok=True)
+_ARGS = sys.argv[1:]
+RES = Path(_ARGS[0]) if _ARGS and not _ARGS[0].startswith("--") else HERE / "results"
+FIGS = (HERE / "figs") if RES == HERE / "results" else RES / "figs"
+FIGS.mkdir(parents=True, exist_ok=True)
+
+
+def _arg(flag, default):
+    return int(_ARGS[_ARGS.index(flag) + 1]) if flag in _ARGS else default
 
 RHO = (0.50, 0.90, 0.95)
 P_APP = (0.10, 0.50, 0.90)
-POLICIES = ["FCFS", "app-cap7/10", "app-cap3/10", "dine-cap7/10", "dine-cap3/10"]
-N_TRAIN, N_VAL = 8, 2          # paths 0-7 train, 8-9 val, 10-11 test
+POLICIES = [policy_label(c, s) for c, s in
+            [(None, 0), ("app", 7), ("app", 3), ("dine", 7), ("dine", 3),
+             ("prop", 0), ("thresh", 5), ("dine_protect", 3)]]
+N_TRAIN = _arg("--n-train", 8)          # paths 0-7 train, 8-9 val, 10-11 test
+N_VAL = _arg("--n-val", 2)
 ALPHAS = (0.03, 1.0, 30.0)
 
 IVIS = list(range(len(VIS_FEATURES)))
@@ -81,11 +90,12 @@ def main():
         return tr, va, te
 
     rows = []
+    n_envs = int(df["env"].max()) + 1
     pooled_train = pooled_val = None
     for kind, cols in (("ridge", IVIS), ("histgb", IVIS)):
         Xi = X_all[:, cols]
         Xtr, ytr, Xva, yva = [], [], [], []
-        for ei in range(45):
+        for ei in range(n_envs):
             tr, va, _ = env_masks(ei)
             Xtr.append(Xi[tr]); ytr.append(y_all[tr])
             Xva.append(Xi[va]); yva.append(y_all[va])
@@ -94,9 +104,8 @@ def main():
         m = (fit_ridge(*pooled_train, *pooled_val) if kind == "ridge"
              else histgb().fit(*pooled_train))
         df[f"pred_pooled_{kind}"] = m.predict(Xi)
-    pooled_pred_cols = ["pred_pooled_ridge", "pred_pooled_histgb"]
 
-    for ei in range(45):
+    for ei in range(n_envs):
         tr, va, te = env_masks(ei)
         ytr, yva, yte = y_all[tr], y_all[va], y_all[te]
         rec = dict(env=ei, rho=df["rho"][te].iloc[0], p_app=df["p_app"][te].iloc[0],
@@ -115,7 +124,7 @@ def main():
             rec[f"L_pooled_{kind}"] = float(np.mean((df[pc][te] - yte) ** 2))
         rows.append(rec)
         if (ei + 1) % 10 == 0:
-            print(f"  env {ei+1}/45 ({time.perf_counter()-t0:.0f}s)", flush=True)
+            print(f"  env {ei+1}/{n_envs} ({time.perf_counter()-t0:.0f}s)", flush=True)
 
     g = pd.DataFrame(rows)
     for kind in ("ridge", "histgb"):
@@ -123,13 +132,15 @@ def main():
         g[f"model_{kind}"] = g[f"L_app_{kind}"] - g["L_histmean"]
         g[f"env_{kind}"] = g[f"L_pooled_{kind}"] - g[f"L_app_{kind}"]
     g.to_csv(RES / "gaps.csv", index=False)
+    RHOS = [r for r in RHO if r in set(g.rho.unique())]      # figures follow data
+    PAPPS = [p for p in P_APP if p in set(g.p_app.unique())]
 
     # ---------- summary for the slide ----------
     h = g  # histgb columns
     def agg(col):
         return h.groupby("rho")[col].mean().to_dict()
     vis_by = {str(r): {str(p): float(h[(h.rho == r) & (h.p_app == p)]["visibility_histgb"].mean())
-                       for p in P_APP} for r in RHO}
+                       for p in PAPPS} for r in RHOS}
     env_by = {p: float(h[h.policy == p]["env_histgb"].mean()) for p in POLICIES}
     env_med = {p: float(h[h.policy == p]["env_histgb"].median()) for p in POLICIES}
     env_med_r = {p: float(g[g.policy == p]["env_ridge"].median()) for p in POLICIES}
@@ -138,7 +149,7 @@ def main():
     mod_neg = int((h["model_histgb"] < 0).sum())
     worst = h.loc[h["visibility_histgb"].idxmax()]
     summary = dict(
-        scale=dict(environments=45, paths_per_env=12, labels_per_path=1000,
+        scale=dict(environments=n_envs, paths_per_env=int(df["path"].max()) + 1,
                    warmup=10000, train_val_test="8/2/2", classes=["Ridge", "HistGB"]),
         visibility_histgb_by_rho_papp=vis_by,
         visibility_histgb_median=float(h["visibility_histgb"].median()),
@@ -158,19 +169,19 @@ def main():
         env_histgb_pos=env_pos,
         env_ridge_mean=float(g["env_ridge"].mean()),
         env_ridge_pos=int((g["env_ridge"] > 0).sum()),
-        L_app_histgb_by_rho={str(r): float(h[h.rho == r]["L_app_histgb"].mean()) for r in RHO},
+        L_app_histgb_by_rho={str(r): float(h[h.rho == r]["L_app_histgb"].mean()) for r in RHOS},
         model_ratio_by_rho={str(r): float((h[h.rho == r]["L_histmean"]
                                            / h[h.rho == r]["L_app_histgb"]).mean())
-                            for r in RHO},
+                            for r in RHOS},
         model_ratio_min=float((g["L_histmean"] / g["L_app_histgb"]).min()),
     )
     (RES / "summary.json").write_text(json.dumps(summary, indent=2))
 
     # ---------- console sanity report ----------
     print("\n--- sanity ---")
-    print(f"visibility > 0: {vis_pos}/45   median vis gap (HistGB): {h['visibility_histgb'].median():.1f}")
-    print(f"model gap < 0 : {mod_neg}/45   median model gap: {h['model_histgb'].median():.1f}")
-    print(f"env gap > 0   : {env_pos}/45   mean env gap (HistGB): {h['env_histgb'].mean():.1f} "
+    print(f"visibility > 0: {vis_pos}/{n_envs}   median vis gap (HistGB): {h['visibility_histgb'].median():.1f}")
+    print(f"model gap < 0 : {mod_neg}/{n_envs}   median model gap: {h['model_histgb'].median():.1f}")
+    print(f"env gap > 0   : {env_pos}/{n_envs}   mean env gap (HistGB): {h['env_histgb'].mean():.1f} "
           f"(Ridge: {g['env_ridge'].mean():.1f})")
     print(f"test MSE HistGB app by rho: {summary['L_app_histgb_by_rho']}")
     print(f"total {time.perf_counter()-t0:.0f}s")
@@ -185,16 +196,16 @@ def main():
                          "axes.spines.top": False, "axes.spines.right": False})
     PURPLE, MID, LIGHT, GREY = "#4B456F", "#7B74A3", "#D8D8DE", "#8D8D8D"
 
-    # Fig A: visibility gap by rho x p_app (HistGB, mean over the 5 policies)
+    # Fig A: visibility gap by rho x p_app (HistGB, mean over the policies)
     fig, ax = plt.subplots(figsize=(3.95, 3.44), dpi=200)
-    xs = np.arange(len(RHO)); w = 0.26
+    xs = np.arange(len(RHOS)); w = 0.26
     shades = [PURPLE, MID, LIGHT]
-    for k, p in enumerate(P_APP):
-        vals = [vis_by[str(r)][str(p)] for r in RHO]
+    for k, p in enumerate(PAPPS):
+        vals = [vis_by[str(r)][str(p)] for r in RHOS]
         ax.bar(xs + (k - 1) * w, vals, w, color=shades[k],
                edgecolor="#FFFFFF", linewidth=0.6, label=f"app share {int(p*100)}%")
     ax.axhline(0, color=GREY, lw=0.8)
-    ax.set_xticks(xs); ax.set_xticklabels([f"ρ = {r:g}" for r in RHO])
+    ax.set_xticks(xs); ax.set_xticklabels([f"ρ = {r:g}" for r in RHOS])
     ax.set_ylabel("MSE gap (min²)"); ax.set_xlabel("utilization")
     ax.legend(frameon=False, fontsize=8)
     for spine in ("left", "bottom"):
@@ -203,9 +214,10 @@ def main():
     fig.savefig(FIGS / "figA_visibility.svg"); fig.savefig(FIGS / "figA_visibility.png")
     plt.close(fig)
 
-    # Fig B: environment gap by policy, Ridge vs HistGB (median over 45 envs)
-    fig, ax = plt.subplots(figsize=(3.95, 3.44), dpi=200)
-    labels = ["FCFS", "app\ncap 7/10", "app\ncap 3/10", "dine\ncap 7/10", "dine\ncap 3/10"]
+    # Fig B: environment gap by policy, Ridge vs HistGB (median over all envs)
+    fig, ax = plt.subplots(figsize=(5.2, 3.44), dpi=200)
+    labels = ["FCFS", "app\ncap 7/10", "app\ncap 3/10", "dine\ncap 7/10", "dine\ncap 3/10",
+              "prop\nquota", "app\nthresh 5", "dine\nprot 3"]
     xs = np.arange(len(POLICIES)); w = 0.34
     vr = [env_med_r[p] for p in POLICIES]
     vh = [env_med[p] for p in POLICIES]
@@ -223,14 +235,14 @@ def main():
     fig.savefig(FIGS / "figB_envgap.svg"); fig.savefig(FIGS / "figB_envgap.png")
     plt.close(fig)
     # Fig C: model gap (fitted - History Mean, slide-4 sign), stacked by model class
-    xs = np.arange(len(RHO)); w = 0.26
+    xs = np.arange(len(RHOS)); w = 0.26
     cellm = g.groupby(["rho", "p_app"])[["L_histmean", "L_app_histgb", "L_app_ridge"]].mean()
     fig, ax = plt.subplots(figsize=(3.95, 3.44), dpi=200)
-    for k, p in enumerate(P_APP):
+    for k, p in enumerate(PAPPS):
         vgb = np.array([cellm.loc[(r, p), "L_histmean"] - cellm.loc[(r, p), "L_app_histgb"]
-                        for r in RHO])
+                        for r in RHOS])
         vrd = np.array([cellm.loc[(r, p), "L_histmean"] - cellm.loc[(r, p), "L_app_ridge"]
-                        for r in RHO])
+                        for r in RHOS])
         ax.bar(xs + (k - 1) * w, -vgb, w, color=LIGHT, edgecolor="#FFFFFF", linewidth=0.6,
                label="boosted trees" if k == 0 else None)
         ax.bar(xs + (k - 1) * w, -(vrd - vgb), w, bottom=-vgb, color=PURPLE,
@@ -243,7 +255,7 @@ def main():
     ax.set_yticklabels(["-500", "-100", "-10", "-1", "0"])
     import matplotlib.ticker as _mtk
     ax.yaxis.set_minor_formatter(_mtk.NullFormatter())
-    ax.set_xticks(xs); ax.set_xticklabels([f"ρ = {r:g}" for r in RHO])
+    ax.set_xticks(xs); ax.set_xticklabels([f"ρ = {r:g}" for r in RHOS])
     ax.set_ylabel("Model gap (min²): fitted − History Mean")
     ax.legend(frameon=False, fontsize=8, loc="lower left")
     for spine in ("left", "bottom"):

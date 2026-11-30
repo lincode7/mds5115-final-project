@@ -19,14 +19,15 @@ the environment design and `docs/deck/` for the presentation deck (v32, shipped 
 sim.py                  DES: dual Poisson streams, one non-preemptive Exp(1/mu) kitchen,
                         FCFS or window-capped priority; snapshot features at each app
                         order's arrival; asserts the spec's never-stall property
-run_pilot.py            Pilot grid runner (45 env x 12 paths)          -> results/
-run_full.py             Final-design grid runner (45 env x 30 paths)   -> results_full/
+run_pilot.py            Pilot grid runner (72 env x 12 paths)          -> results/
+run_full.py             Final-design grid runner (72 env x 30 paths)   -> results_full/
 analyze.py              Pilot analysis (HistoryMean / Ridge / HistGB)  -> results/ + figs/
-analyze_full.py         Full analysis (10 methods, scoped + pooled)    -> results_full/ + figs_full/
+analyze_full.py         Full analysis (15 methods: 5 heuristics + 10 fitted,
+                        scoped + pooled; fragment modes --pooled-only/--envs)
+                        -> results_full/ + figs_full/
 make_figs_full.py       Full-run figures
 make_figs_pages.py      4 results-page charts (7.35x4.6, SymLogNorm heatmaps)
-compute_pooled_heuristics.py  Pooled-scope env gaps for the 5 heuristics -> gaps_full.csv
-add_qlen_fullstate.py   QLEN full-state counterpart rows -> gaps_full.csv
+add_qlen_fullstate.py   QLEN full-state counterpart rows -> gaps_full.qlen.csv fragment
 validate.py             Regularization paths, GroupKFold-by-path hyperparameter
                         search, over/underfitting table + learning curves
                         -> <res>/validation/ (+ its figs/)
@@ -43,12 +44,14 @@ docs/                   Paper PDF, presentation deck (final v32), simulation spe
 results/                Pilot outputs: path_stats.csv, gaps.csv, summary.json
 results_full/           Full outputs: path_stats.csv, gaps_full.csv, method_ranking.csv,
                         summary_full.json
-figs/, figs_full/, figs_pages/   All figures (SVG/PNG)
+figs/, figs_full/       Analysis figures (SVG/PNG; figs_full regenerates with v2)
+figs_pages/             Deck-embedded result charts — provenance for shipped deck v32,
+                        regenerated from v2 results at the deck refresh
 ```
 
-Raw per-order trajectories (`results*/paths.parquet`, 50 MB pilot / 124 MB full) are
-**not tracked** — regenerate them with the runners above (~11 s sim for the full run,
-~4 min pilot, plus fit time for the analysis stage). Everything derived from them
+Raw per-order trajectories (`results*/paths.parquet`, ≈80 MB pilot / ≈200 MB full)
+are **not tracked** — regenerate them with the runners above (~10 s sim for either
+grid, plus fit time for the analysis stage). Everything derived from them
 (gaps, stats, summaries, figures) **is** tracked, so collaborators can read all results
 without running anything.
 
@@ -109,16 +112,16 @@ Requires [uv](https://docs.astral.sh/uv/) (Python ≥ 3.12) — `uv run` resolve
 environment from `pyproject.toml` automatically.
 
 ```bash
-# Pilot (reduced scale, ~4 min cold)
+# Pilot (reduced scale; sim ~10 s, fits ~2 min)
 uv run python run_pilot.py
 uv run python analyze.py
 
-# Full run (final design; sim 11 s, fits ~25 min)
+# Full run (final design; sim ~10 s, fits 1-2 h — or the fragment protocol in docs/WORK_SPLIT.md)
 uv run python run_full.py
-uv run --with xgboost --with interpret python analyze_full.py
+uv run --with xgboost --with interpret --with lightgbm python analyze_full.py
 # (PyPI direct was slow — use UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple)
 
-uv run python compute_pooled_heuristics.py
+uv run python add_qlen_fullstate.py        # QLEN full-state fragment -> merge_fragments.py
 uv run python make_figs_full.py
 uv run python make_figs_pages.py
 ```
@@ -136,17 +139,26 @@ were produced. The deck shipped for the group lives at `docs/deck/` (currently v
 Hand-edits made in PowerPoint are part of the chain: never rebuild from an older
 version.
 
-## Full run (final design, 2026-11-29)
+## Full run — v1 record (superseded; v2 = the 7-person matrix run in docs/WORK_SPLIT.md)
 
-`run_full.py` (45 env x 30 paths, 20/5/5, warm-up 10k, 1k labels/path) +
-`analyze_full.py` (10 methods: HistoryMean/QLEN/LES/HOL/RCS + OLS/Ridge/LASSO/EBM/XGBoost;
+The v1 full-design outputs (45 envs, 5 policies, **pre-LES-fix features**) were
+**purged on 2026-11-30** — every number below is a historical record of that era,
+not current results. M1 (docs/WORK_SPLIT.md) regenerates `results_full/` with
+15 methods × 8 policies × 72 environments via the fragment protocol. The shipped
+deck (v32) carries v1-era numbers; a deck refresh via `deck_scripts/` is pending
+until the v2 merge lands.
+
+v1 configuration, for the record: `run_full.py` (45 env x 30 paths, 20/5/5,
+warm-up 10k, 1k labels/path) + `analyze_full.py` (then 10 methods:
+HistoryMean/QLEN/LES/HOL/RCS + OLS/Ridge/LASSO/EBM/XGBoost;
 scenario-specific + pooled scopes) + `make_figs_full.py` +
 `deck_scripts/refresh_slide_results.py` (refreshes deck slide 11 + restores the slide-3
 method-class label).
 Outputs: `results_full/` (paths.parquet 1.35M rows [gitignored], path_stats.csv,
 gaps_full.csv, method_ranking.csv, summary_full.json), `figs_full/`.
-Results section: `compute_pooled_heuristics.py` (pooled-scope env gaps for the 5
-heuristics -> gaps_full.csv; pooled HistoryMean is catastrophic, median +44.5) +
+Results section: pooled-scope heuristic env gaps (now native in `analyze_full.py`;
+in v1 via the since-removed `compute_pooled_heuristics.py`; pooled HistoryMean
+was catastrophic, median +44.5) +
 `make_figs_pages.py` (4 charts at 7.35x4.6; all heatmaps over (rho x p_app) 9 columns,
 SymLogNorm color (monotonic/lossless across decades); R3 = env-gap heatmap,
 trained-scope methods only (5 fitted + HistoryMean) x (rho x p_app), scope-free
@@ -166,26 +178,26 @@ mu_hat is estimated from visible app service durations (C-B) of training paths.
 
 ## Pilot (reduced scale)
 
-Initial results backing the "Initial results: the three gaps at pilot scale" deck
-page. Implements `docs/final_project_simulation.md` + the deck's evaluation page at
-**pilot scale**: 45 environments × **12 paths** (final design: 30), warm-up **10,000**
-orders, **1,000** app labels per path, 8/2/2 split by path.
+Pilot grid backing the deck's initial-results page, regenerated 2026-11-30 on the
+fixed schema (8 policies × 9 regimes = 72 environments × **12 paths**, warm-up
+**10,000** orders, **1,000** app labels per path, 8/2/2 split by path). Implements
+`docs/final_project_simulation.md` + the deck's evaluation page. The pre-fix era
+headline numbers (41/45 visibility counts etc.) are retired with the v1 record above.
 
-## Headline pilot numbers (12 paths/env — directional, not final)
+## Headline pilot numbers (72 envs x 12 paths, regenerated 2026-11-30 on the fixed schema — directional)
 
-- Conservation: FCFS overall mean T = 2.03 / 9.94 / 18.23 min vs M/M/1 theory
-  2 / 10 / 20 at ρ = 0.50 / 0.90 / 0.95 (single-path means disperse widely at
-  ρ ≥ 0.9: ~3 independent congestion blocks per path — aggregate, don't read one path).
-- Visibility gap (boosted): 41/45 environments > 0; mean 0.4→14.0 min² moving
-  (ρ 0.50→0.95) at 10% app share, ≈0 at 90% app share; worst cell (ρ 0.95, 10%)
-  L_app 30.9 vs L_full 16.9 (−45%).
-- Model gap: fitted beats History Mean in 41/45 (boosted) and 45/45 (linear); the
-  gap widens with load because the constant predictor's MSE ≈ Var(T) = 1/(1−ρ)²
-  (4/100/400 vs measured 4.1/110/390). At pilot scale the tuned linear fit edges
-  boosting in 41/45 environments — flag for the final runs.
-- Environment gap is **method-dependent**: pooled-vs-specific MSE is positive in
-  43/45 environments for Ridge (median +0.8…+2.7 min²) but ≈0 for boosted trees
-  (21/45 positive, median ≈ 0).
+- Conservation: FCFS overall mean T = 2.01 / 10.07 / 19.79 min vs M/M/1 theory
+  2 / 10 / 20 at ρ = 0.50 / 0.90 / 0.95 — all within 1%.
+- Visibility gap (HistGB): 66/72 environments > 0, median 0.6 min²; worst cell
+  (ρ 0.95, 10% app) L_app 10789 vs L_full 9084 (−16%).
+- Model gap: fitted beats History Mean in 67/72 environments (HistGB median
+  −5.5); HistGB test MSE by ρ = 3.1 / 117 / 1211 min².
+- Environment gap is **method- and policy-dependent**: pooling COSTS Ridge in
+  70/72 environments (mean +33.2 min²) but HELPS boosted trees on average
+  (mean −229.4 min², positive in only 48/72) — the extreme negatives come from
+  the priority-policy cells, where a specific fit starves on its 20 train paths
+  and the pooled model generalizes. Per-policy medians ≈ 0 for FCFS and the
+  capped family, −0.8 for dine-protect3, +0.5 for app-thresh5.
 
 ## Caveats
 

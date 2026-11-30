@@ -290,15 +290,16 @@ def main():
 
     # ---------- scenario-specific fits + gather ----------
     rows = []
-    histmean_env = {}
     for i, e in enumerate(ENVS):
         tr, va, te = env_masks(e)
         ytr, yva, yte = y_all[tr], y_all[va], y_all[te]
-        histmean_env[e] = float(ytr.mean())
         rec = dict(env=e, rho=df["rho"][te].iloc[0], p_app=df["p_app"][te].iloc[0],
                    policy=df["policy"][te].iloc[0], n_test=int(te.sum()))
         for name in HEURISTICS:
             rec[f"L_app_{name}"] = float(np.mean((pred[name][te] - yte) ** 2))
+            lp = float(np.mean((pool_cols[name][te] - yte) ** 2))
+            rec[f"L_pooled_{name}"] = lp                 # closed-form pooled scope
+            rec[f"envgap_{name}"] = lp - rec[f"L_app_{name}"]
         for name in FITTED:
             Xc = X_all[:, IVIS]
             m_app = fit_method(name, Xc[tr], ytr, Xc[va], yva)
@@ -312,7 +313,6 @@ def main():
             print(f"  {i+1}/{len(ENVS)} envs ({time.perf_counter()-t0:.0f}s)", flush=True)
 
     g = pd.DataFrame(rows)
-    hm = g["L_app_HistoryMean"].to_numpy()
     fitted_rows = []
     for _, r in g.iterrows():
         for name in FITTED:
@@ -327,10 +327,11 @@ def main():
         for _, r in g.iterrows():
             fitted_rows.append(dict(
                 env=int(r.env), rho=r.rho, p_app=r.p_app, policy=r.policy, method=name,
-                L_app=r[f"L_app_{name}"], L_full=np.nan, L_pooled=np.nan,
+                L_app=r[f"L_app_{name}"], L_full=np.nan,
+                L_pooled=r[f"L_pooled_{name}"],
                 L_histmean=r["L_app_HistoryMean"],
                 visibility=np.nan, model=r[f"L_app_{name}"] - r["L_app_HistoryMean"],
-                envgap=np.nan))
+                envgap=r[f"envgap_{name}"]))
     long = pd.DataFrame(fitted_rows)
     long.to_csv(_out("gaps_full", "csv"), index=False)
     # wide per-env method ranking
@@ -353,13 +354,13 @@ def main():
                          for m in FITTED + ["HistoryMean"]},
         env_mean_by_method={m: (None if m in POOLED_SKIP
                                 else float(long[long.method == m]["envgap"].mean()))
-                            for m in FITTED},
+                            for m in FITTED + list(HEURISTICS)},
         env_median_by_method={m: (None if m in POOLED_SKIP
                                   else float(long[long.method == m]["envgap"].median()))
-                              for m in FITTED},
+                              for m in FITTED + list(HEURISTICS)},
         env_pos_count={m: (None if m in POOLED_SKIP
                            else int((long[long.method == m]["envgap"] > 0).sum()))
-                       for m in FITTED},
+                       for m in FITTED + list(HEURISTICS)},
         L_app_median_by_method={m: float(long[long.method == m]["L_app"].median())
                                 for m in long.method.unique()},
     )

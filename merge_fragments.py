@@ -32,8 +32,10 @@ def main():
         pl.to_csv(RES / "pooled_losses.csv", index=False)
         did.append(f"pooled_losses.csv: {len(pl)} rows from {len(pfrags)} fragments")
 
-    frags = sorted(RES.glob("gaps_full.*.csv"))
+    frags = sorted(RES.glob("gaps_full.*.csv"),
+                   key=lambda f: (0 if "qlen" not in f.name else 1, f.name))
     if frags:
+        # qlen fragments concat last so their QLEN rows win the keep="last" dedupe
         long = pd.concat((pd.read_csv(f) for f in frags), ignore_index=True)
         before = len(long)
         long = long.drop_duplicates(subset=["env", "method"], keep="last")

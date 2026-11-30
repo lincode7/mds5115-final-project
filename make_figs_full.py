@@ -13,7 +13,8 @@ FIGS.mkdir(exist_ok=True)
 
 RHO = (0.50, 0.90, 0.95)
 P_APP = (0.10, 0.50, 0.90)
-POLICIES = ["FCFS", "app-cap7/10", "app-cap3/10", "dine-cap7/10", "dine-cap3/10"]
+POLICIES = ["FCFS", "app-cap7/10", "app-cap3/10", "dine-cap7/10", "dine-cap3/10",
+            "prop-quota", "app-thresh5", "dine-protect3"]
 plt.rcParams.update({"font.size": 9, "axes.edgecolor": "#8D8D8D",
                      "axes.labelcolor": "#3A3653", "text.color": "#3A3653",
                      "xtick.color": "#3A3653", "ytick.color": "#3A3653",
@@ -73,8 +74,9 @@ fig.savefig(FIGS / "figC_model.svg"); fig.savefig(FIGS / "figC_model.png")
 plt.close(fig)
 
 # Fig B: env gap median by policy, Ridge vs XGBoost
-fig, ax = plt.subplots(figsize=(3.95, 3.44), dpi=200)
-labels = ["FCFS", "app\ncap 7/10", "app\ncap 3/10", "dine\ncap 7/10", "dine\ncap 3/10"]
+fig, ax = plt.subplots(figsize=(5.2, 3.44), dpi=200)
+labels = ["FCFS", "app\ncap 7/10", "app\ncap 3/10", "dine\ncap 7/10", "dine\ncap 3/10",
+          "prop\nquota", "app\nthresh 5", "dine\nprot 3"]
 xs5 = np.arange(len(POLICIES)); wb = 0.34
 vr = [rid[rid.policy == p]["envgap"].median() for p in POLICIES]
 vx = [xgb[xgb.policy == p]["envgap"].median() for p in POLICIES]

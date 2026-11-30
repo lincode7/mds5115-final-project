@@ -1,9 +1,11 @@
-"""Run the pilot grid: 45 environments x 12 paths, reduced from the final design
-(30 paths).  Writes results/paths.parquet (one row per labeled app order with its
-A_i feature snapshot) and results/path_stats.csv (per-path sojourn checks).
+"""Run the pilot grid: 72 environments (8 policies x 9 regimes) x 12 paths,
+reduced from the final design (30 paths).  Writes results/paths.parquet (one
+row per labeled app order with its A_i feature snapshot) and
+results/path_stats.csv (per-path sojourn checks).
 
 Pilot scale: warm-up 10,000 orders, 1,000 app labels per path (final-design
 label/warm-up scale), 12 paths per environment (final: 30).
+--smoke: 1 regime x 8 policies x 4 paths, warm-up 2k, 200 labels -> results_smoke/
 """
 import sys, time, csv
 from concurrent.futures import ProcessPoolExecutor
@@ -22,6 +24,10 @@ N_PATHS = 12
 N_WARMUP, N_LABELS = 10_000, 1_000
 
 OUT = Path(__file__).parent / "results"
+if "--smoke" in sys.argv:
+    RHO, P_APP, N_PATHS = (0.90,), (0.50,), 4
+    N_WARMUP, N_LABELS = 2_000, 200
+    OUT = Path(__file__).parent / "results_smoke"
 OUT.mkdir(exist_ok=True)
 
 
@@ -63,6 +69,7 @@ def main():
             ps_row = dict(schema=SCHEMA, env=ei, path=j,
                           **{k2: spec[k2] for k2 in ("rho", "p_app", "policy")},
                           theory_mean=st["theory_mean"],
+                          mu_hat=st["mu_hat"], svc_n=st["svc_n"],
                           n_rejected_app=st["n_rejected_app"])
             for ch in ("app", "dine"):
                 ps_row[f"n_{ch}"] = st[ch]["n"]
@@ -84,7 +91,7 @@ def main():
         flag = "OK" if abs(m - th) / th < 0.15 else "CHECK"
         ok &= flag == "OK"
         print(f"FCFS rho={rho}: overall mean T = {m:.2f} vs theory {th:.2f}  [{flag}]")
-    print(f"done in {time.perf_counter()-t0:.0f}s -> results/paths.parquet")
+    print(f"done in {time.perf_counter()-t0:.0f}s -> {OUT}/paths.parquet")
     return ok
 
 

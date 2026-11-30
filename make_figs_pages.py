@@ -14,7 +14,6 @@ FIGS.mkdir(exist_ok=True)
 
 RHO = (0.50, 0.90, 0.95)
 P_APP = (0.10, 0.50, 0.90)
-POLICIES = ["FCFS", "app-cap7/10", "app-cap3/10", "dine-cap7/10", "dine-cap3/10"]
 W, H = 7.35, 4.6
 plt.rcParams.update({"font.size": 11, "axes.edgecolor": "#8D8D8D",
                      "axes.labelcolor": "#3A3653", "text.color": "#3A3653",
@@ -75,7 +74,7 @@ for sp in ("left", "bottom"):
 fig.tight_layout()
 fig.savefig(FIGS / "figR1_visibility.png"); plt.close(fig)
 
-# ---- R2: model gap heatmap, all 10 methods x (rho x p_app) ----
+# ---- R2: model gap heatmap, all methods x (rho x p_app) ----
 cmap = matplotlib.colors.LinearSegmentedColormap.from_list(
     "deck", ["#A95539", "#FFFFFF", "#4B456F"])
 order = long.groupby("method")["model"].mean().sort_values().index.tolist()
@@ -133,18 +132,19 @@ fig.savefig(FIGS / "figR3_envgap.png"); plt.close(fig)
 
 # ---- R4: method ranking, median test MSE (horizontal bars) ----
 med = long.groupby("method")["L_app"].median().sort_values()
-fitted = {"OLS", "Ridge", "LASSO", "EBM", "XGBoost"}
+from analyze_full import FITTED, HEURISTICS          # single source of roster truth
+fitted = set(FITTED)
 fig, ax = plt.subplots(figsize=(W, H), dpi=200)
 names = list(med.index)[::-1]
 vals = list(med.values)[::-1]
 cols = [PURPLE if n in fitted else LIGHT for n in names]
 bars = ax.barh(names, vals, color=cols, edgecolor="#FFFFFF", linewidth=0.6, height=0.62)
 ax.bar_label(bars, fmt="%.2f", padding=4, fontsize=10, color="#3A3653")
-ax.set_xlim(0, 23.5)
-ax.set_xlabel("median test MSE (min²) across the 45 environments")
-ax.legend(handles=[Patch(color=PURPLE, label="fitted models (5)"),
-                   Patch(color=LIGHT, label="baselines & heuristics (5)")],
-          frameon=False, fontsize=10, loc="upper right")
+ax.set_xlim(0, float(med.max()) * 1.18)
+ax.set_xlabel(f"median test MSE (min²) across all environments")
+ax.legend(handles=[Patch(color=PURPLE, label=f"fitted models ({len(fitted)})"),
+                   Patch(color=LIGHT, label=f"baselines & heuristics ({len(med) - len(fitted)})")],
+          frameon=False, fontsize=10, loc="lower right")
 ax.tick_params(axis="y", labelsize=11)
 for sp in ("left", "bottom"):
     ax.spines[sp].set_color("#8D8D8D")

@@ -1,6 +1,10 @@
 # 仿真环境扩展设计
 
-本文档描述 Kerner et al. (2025) 部分可见 M/M/1 排队模型在餐饮场景下的仿真环境扩展：把排队策略从 FCFS 换成带窗口上限的优先策略。原论文是同目录下的 `Waiting_time_prediction_with_invisible_customers.pdf`。
+本文档描述 Kerner et al. (2025) 部分可见 M/M/1 排队模型在餐饮场景下的仿真环境扩展：把排队策略从 FCFS 换成带窗口上限的优先策略。原论文见 `paper/Waiting_time_prediction_with_invisible_customers.pdf`。
+
+> 2026-11-30 注：策略集已从"FCFS + 4 个 capped priority"扩展为注册表（另含
+> prop-quota / app-thresh5 / dine-protect3，见 `sim.py` 顶部说明）；LES 特征按
+> 论文口径修复。本文档的策略描述以 `sim.py` 现状为准。
 
 ## 1. 研究定位
 
