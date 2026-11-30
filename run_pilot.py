@@ -16,7 +16,8 @@ from sim import simulate_path, policy_label, FEATURES
 
 RHO = (0.50, 0.90, 0.95)
 P_APP = (0.10, 0.50, 0.90)
-POLICIES = [(None, 0), ("app", 7), ("app", 3), ("dine", 7), ("dine", 3)]
+POLICIES = [(None, 0), ("app", 7), ("app", 3), ("dine", 7), ("dine", 3),
+            ("prop", 0), ("thresh", 5), ("dine_protect", 3)]
 N_PATHS = 12
 N_WARMUP, N_LABELS = 10_000, 1_000
 
@@ -61,7 +62,8 @@ def main():
             feat_rows.append(df)
             ps_row = dict(env=ei, path=j,
                           **{k2: spec[k2] for k2 in ("rho", "p_app", "policy")},
-                          theory_mean=st["theory_mean"])
+                          theory_mean=st["theory_mean"],
+                          n_rejected_app=st["n_rejected_app"])
             for ch in ("app", "dine"):
                 ps_row[f"n_{ch}"] = st[ch]["n"]
                 ps_row[f"meanT_{ch}"] = st[ch]["mean"]

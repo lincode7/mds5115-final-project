@@ -8,3 +8,6 @@ __pycache__/
 # results (gaps / stats / summaries / figures) are tracked.
 results/paths.parquet
 results_full/paths.parquet
+
+# Throwaway pipeline checks (run_full.py --smoke); never a source of numbers
+results_smoke/

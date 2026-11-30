@@ -1,5 +1,10 @@
 # 期末项目剩余工作 · 7 人分工（2026-11-30）
 
+> **状态更新（2026-11-30 晚）**：模块 1–5 的技术核心已落地（LES 修复 + 策略注册表
+> + 3 新策略、15 方法、validate.py、analyze_policy.py、smoke 模式），见根 README
+> "2026-11-30 update"。剩余 = **全量矩阵重跑**（模块 6，schema 已变，必须重新生成）
+> + 各自的报告章节。旧 parquet/结果全部作废，勿再引用。
+
 背景：pilot + full run（visibility / model / environment 三 gap）已完成入库（见根
 README 与 `results*/`）。剩余工作 = 下列**实验变更** + **实验报告**
 （Introduction / Methodology / Data & Experiments / Results）。

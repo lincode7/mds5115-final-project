@@ -27,6 +27,12 @@ make_figs_full.py       Full-run figures
 make_figs_pages.py      4 results-page charts (7.35x4.6, SymLogNorm heatmaps)
 compute_pooled_heuristics.py  Pooled-scope env gaps for the 5 heuristics -> gaps_full.csv
 add_qlen_fullstate.py   QLEN full-state counterpart rows -> gaps_full.csv
+validate.py             Regularization paths, GroupKFold-by-path hyperparameter
+                        search, over/underfitting table + learning curves
+                        -> <res>/validation/ (+ its figs/)
+analyze_policy.py       Policy evaluation: dL = L_scenario - L_FCFS per regime,
+                        n-weighted ops pairing (dT_app/dT_dine, reject rate),
+                        best policy per regime -> <res>/policy_eval/ (+ its figs/)
 deck_scripts/           Deck-refresh scripts: the python-pptx provenance chain behind
                         every generated deck page (single-machine tooling, see
                         deck_scripts/README.md — experiment code never imports it)
@@ -43,6 +49,46 @@ Raw per-order trajectories (`results*/paths.parquet`, 50 MB pilot / 124 MB full)
 ~4 min pilot, plus fit time for the analysis stage). Everything derived from them
 (gaps, stats, summaries, figures) **is** tracked, so collaborators can read all results
 without running anything.
+
+## 2026-11-30 update — LES fix, policies, models, validation, policy eval
+
+**Schema bump — all existing parquets are stale.** Regenerate before any analysis;
+analysis scripts now fail with a clear message on old files (no `les_old` column).
+
+1. **LES bug root cause found and fixed** (the known "LES modeling" issue):
+   `start_service()` reassigned `last_start_wait` / `last_kind` / `last_app_event_t`
+   without `nonlocal`, silently writing locals — `les` was **identically 0**,
+   `last_start_flag` never fired, and `since_last_event` missed B events in every
+   historical dataset. On top of the closure fix, LES now follows the paper: the
+   platform sees app B/C events only, so the in-service order's age is observable
+   exactly when it is an app order (a B with no C since; single non-preemptive
+   kitchen) — LES = age + 1 (cooking constant), else 0. The intended pre-fix
+   definition (last app start's wait + 1) is kept as the `les_old` column for a
+   paired ablation (`LES_old` heuristic rows in `gaps_full.csv`).
+2. **Kitchen policy registry + 3 new policies** (dispatch in `sim.py::pick`):
+   `prop` (proportional quota θ = arrival share), `thresh` (app admission control,
+   reject arrivals while app queue ≥ b; platform circuit-breaker), `dine_protect`
+   (serve dine-in first while its queue ≥ k, else FCFS). Window counters are gated
+   to the capped family; `n_rejected_app` recorded in `path_stats.csv`.
+   `run_pilot.py` / `run_full.py` grids carry 8 policies: FCFS, app/dine-cap7|3,
+   prop-quota, app-thresh5, dine-protect3.
+3. **Models extended to 15 methods**: fitted classes += RandomForest, ANN
+   (scaled MLP), HGB, kNN (scenario-only — pooled pairwise distances infeasible),
+   LightGBM (lazy: skipped with a note unless `--with lightgbm`). One computation
+   path (`fit_method`); heuristics += `LES_old`.
+4. **Validation module** (`validate.py`): Ridge/LASSO α paths, GroupKFold-by-path
+   hyperparameter search (train paths only, deterministic seed-0 subsample,
+   per-method row caps), overfit table (train vs val resubstitution gap) +
+   learning curves → `<res>/validation/`.
+5. **Policy evaluation** (`analyze_policy.py`): ΔL = L_scenario − L_FCFS per
+   regime and scope, n-weighted operational pairing (dT_app / dT_dine vs the FCFS
+   cell, app rejection rate), best policy per regime with ops columns alongside
+   → `<res>/policy_eval/`. Criterion weighting (prediction only vs
+   +operations) is a kickoff decision — WORK_SPLIT.md.
+6. **Smoke mode**: `uv run python run_full.py --smoke` → `results_smoke/`
+   (1×1×8 policies × 4 paths, seconds) — end-to-end pipeline check, never a
+   source of report numbers; `analyze_full.py results_smoke --n-train 2 --n-val 1`
+   etc. take a results dir + split overrides.
 
 ## Quickstart
 

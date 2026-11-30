@@ -63,6 +63,9 @@ def mse(model, X, y):
 def main():
     t0 = time.perf_counter()
     df = pd.read_parquet(RES / "paths.parquet")
+    if "les_old" not in df.columns:
+        raise SystemExit(f"{RES}/paths.parquet predates the LES fix (no les_old "
+                         "column) — regenerate with run_pilot.py")
     X_all = df[FEATURES].to_numpy()
     y_all = df["T"].to_numpy()
     env_of = df["env"].to_numpy()
