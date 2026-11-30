@@ -1,6 +1,10 @@
-"""Full-design simulation: 45 environments x 30 paths (20/5/5 by path),
+"""Full-design simulation: environments x 30 paths (20/5/5 by path),
 final-design scale: warm-up 10,000 orders, 1,000 app labels per path.
-Writes results_full/paths.parquet and results_full/path_stats.csv.
+Writes <out>/paths.parquet and <out>/path_stats.csv.
+
+--smoke: 1 rho x 1 p_app x 8 policies x 4 paths, warm-up 2k, 200 labels,
+results_smoke/ — end-to-end pipeline check in ~10 s, never a source of
+report numbers.
 """
 import sys, time
 from concurrent.futures import ProcessPoolExecutor
@@ -12,12 +16,18 @@ from sim import simulate_path, policy_label, FEATURES
 
 RHO = (0.50, 0.90, 0.95)
 P_APP = (0.10, 0.50, 0.90)
-POLICIES = [(None, 0), ("app", 7), ("app", 3), ("dine", 7), ("dine", 3)]
+POLICIES = [(None, 0), ("app", 7), ("app", 3), ("dine", 7), ("dine", 3),
+            ("prop", 0), ("thresh", 5), ("dine_protect", 3)]
 N_PATHS = 30
 N_WARMUP, N_LABELS = 10_000, 1_000
 
 OUT = Path(__file__).parent / "results_full"
+if "--smoke" in sys.argv:
+    RHO, P_APP, N_PATHS = (0.90,), (0.50,), 4
+    N_WARMUP, N_LABELS = 2_000, 200
+    OUT = Path(__file__).parent / "results_smoke"
 OUT.mkdir(exist_ok=True)
+N_ENVS = len(RHO) * len(P_APP) * len(POLICIES)
 
 
 def env_specs():
@@ -53,7 +63,8 @@ def main():
             ps_row = dict(env=ei, path=j,
                           **{k2: spec[k2] for k2 in ("rho", "p_app", "policy")},
                           theory_mean=st["theory_mean"],
-                          mu_hat=st["mu_hat"], svc_n=st["svc_n"])
+                          mu_hat=st["mu_hat"], svc_n=st["svc_n"],
+                          n_rejected_app=st["n_rejected_app"])
             for ch in ("app", "dine"):
                 ps_row[f"n_{ch}"] = st[ch]["n"]
                 ps_row[f"meanT_{ch}"] = st[ch]["mean"]
