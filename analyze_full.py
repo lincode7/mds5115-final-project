@@ -15,14 +15,21 @@ is analyze_policy.py's job and runs on the merged gaps_full.csv):
   model(e,m)      = L_app(m|e) - L_histmean(e)        negative = beats baseline
   env(e,m)        = L_pooled(m|e) - L_app(m|e)        positive = pooling costs
 
-Fragment mode for the compute-split runs (WORK_SPLIT.md): --methods picks the
-fitted classes this runner owns (heuristics always included, cheap), --tag
-names the runner -> writes gaps_full.<tag>.csv / method_ranking.<tag>.csv /
-summary_full.<tag>.json; merge_fragments.py assembles the canonical files.
+Fragment mode for the compute-split runs (WORK_SPLIT.md) — the matrix is
+balanced by DATA (per-env cost is uniform), with the pooled stage split by
+method because it cannot decompose by env:
+  --pooled-only            fit pooled models only, write pooled_losses.csv
+                           (env, method, L_pooled) — per-runner: --tag
+  --envs "0-11,36-47"      scenario fits for those envs only (all methods);
+                           L_pooled joined from the merged pooled_losses.csv
+  full mode (no flags)     pooled + all envs, canonical outputs; also writes
+                           pooled_losses.csv as a byproduct
 Usage:
   python analyze_full.py [results_dir] [--n-train N] [--n-val N]
                          [--methods OLS,ANN,...] [--tag name]
-Outputs <results_dir>/gaps_full.csv, method_ranking.csv, summary_full.json.
+                         [--pooled-only] [--envs "0-11"]
+Outputs <results_dir>/gaps_full.csv, method_ranking.csv, summary_full.json,
+pooled_losses.csv (fragments carry the tag before the extension).
 """
 import json, sys, time
 from pathlib import Path
@@ -56,6 +63,8 @@ N_VAL = _arg("--n-val", 5)
 TAG = _arg_str("--tag")                     # fragment name (runner id)
 _METHODS = _arg_str("--methods")
 SELECTED = set(_METHODS.split(",")) if _METHODS else None
+POOLED_ONLY = "--pooled-only" in _ARGS
+ENV_SPEC = _arg_str("--envs")               # e.g. "0-11,36-47"
 RIDGE_ALPHAS = (0.03, 1.0, 30.0)
 LASSO_ALPHAS = (1e-3, 1e-2, 1e-1, 1.0, 10.0)
 IVIS = list(range(len(VIS_FEATURES)))
@@ -142,6 +151,30 @@ if SELECTED is not None:
     if unknown:
         print(f"note: ignoring unknown --methods entries: {sorted(unknown)}")
     FIT = {k: v for k, v in FIT.items() if k in SELECTED}
+if ENV_SPEC and not TAG:
+    raise SystemExit("--envs fragment mode requires --tag "
+                     "(canonical gaps_full.csv stays merge-only)")
+
+
+def _parse_envs(spec, n_envs):
+    out = []
+    for part in spec.split(","):
+        part = part.strip()
+        if "-" in part:
+            a, b = part.split("-")
+            out.extend(range(int(a), int(b) + 1))
+        else:
+            out.append(int(part))
+    bad = sorted({e for e in out if not 0 <= e < n_envs})
+    if bad:
+        raise SystemExit(f"--envs out of range {bad} (valid 0..{n_envs - 1})")
+    return sorted(set(out))
+
+
+def _out(stem, ext):
+    return RES / (f"{stem}.{TAG}.{ext}" if TAG else f"{stem}.{ext}")
+
+
 FITTED = list(FIT)
 POOLED_SKIP = {"kNN"}                       # scenario-only (pairwise distances)
 
@@ -219,24 +252,46 @@ def main():
                  "HOL": df.hol.to_numpy() + (1.0 / mu_pool - 1.0), "RCS": df.rcs.to_numpy()}
     print(f"heuristics done ({time.perf_counter()-t0:.0f}s)", flush=True)
 
-    # ---------- pooled fitted models (app features) ----------
+    # ---------- pooled stage (method-split; cannot decompose by env) ----------
     Xa = X_all[:, IVIS]
     tr_all, va_all = path_of < N_TRAIN, (path_of >= N_TRAIN) & (path_of < N_TRAIN + N_VAL)
     Xtr_p, ytr_p = Xa[tr_all], y_all[tr_all]
     Xva_p, yva_p = Xa[va_all], y_all[va_all]
-    pooled = {}
-    for name in FITTED:
-        if name in POOLED_SKIP:
-            continue
-        print(f"pooled {name} ({time.perf_counter()-t0:.0f}s)", flush=True)
-        pooled[name] = fit_method(name, Xtr_p, ytr_p, Xva_p, yva_p)
-    for name in pooled:
-        df[f"pred_pooled_{name}"] = pooled[name].predict(Xa)
+
+    if ENV_SPEC:
+        pl_path = RES / "pooled_losses.csv"
+        if not pl_path.exists():
+            raise SystemExit(f"{pl_path} missing — run the pooled stage first "
+                             "(--pooled-only fragments + merge_fragments.py, or a full run)")
+        pooled_losses = pd.read_csv(pl_path)
+        ENVS = _parse_envs(ENV_SPEC, n_envs)
+        print(f"scenario fragment: {len(ENVS)} envs {ENVS[0]}..{ENVS[-1]} "
+              f"of {n_envs}", flush=True)
+    else:
+        pooled = {}
+        for name in FITTED:
+            if name in POOLED_SKIP:
+                continue
+            print(f"pooled {name} ({time.perf_counter()-t0:.0f}s)", flush=True)
+            pooled[name] = fit_method(name, Xtr_p, ytr_p, Xva_p, yva_p)
+        rows_pl = [dict(env=e, method=name, L_pooled=mse(m, Xa[te_m], y_all[te_m]))
+                   for e in range(n_envs)
+                   for name, m in pooled.items()
+                   for te_m in (env_masks(e)[2],)]
+        pooled_losses = pd.DataFrame(rows_pl)
+        pooled_losses.to_csv(_out("pooled_losses", "csv"), index=False)
+        if POOLED_ONLY:
+            print(f"pooled stage done ({time.perf_counter()-t0:.0f}s) -> "
+                  f"{_out('pooled_losses', 'csv')}")
+            return
+        ENVS = list(range(n_envs))
+    pl_map = {(int(r.env), str(r.method)): float(r.L_pooled)
+              for r in pooled_losses.itertuples()}
 
     # ---------- scenario-specific fits + gather ----------
     rows = []
     histmean_env = {}
-    for e in range(n_envs):
+    for i, e in enumerate(ENVS):
         tr, va, te = env_masks(e)
         ytr, yva, yte = y_all[tr], y_all[va], y_all[te]
         histmean_env[e] = float(ytr.mean())
@@ -251,12 +306,10 @@ def main():
             Xf = X_all[:, IFULL]
             m_full = fit_method(name, Xf[tr], ytr, Xf[va], yva)
             rec[f"L_full_{name}"] = mse(m_full, Xf[te], yte)
-            pc = f"pred_pooled_{name}"
-            rec[f"L_pooled_{name}"] = (float(np.mean((df[pc][te] - yte) ** 2))
-                                       if pc in df.columns else np.nan)
+            rec[f"L_pooled_{name}"] = pl_map.get((e, name), np.nan)
         rows.append(rec)
-        if (e + 1) % 5 == 0:
-            print(f"  env {e+1}/{n_envs} ({time.perf_counter()-t0:.0f}s)", flush=True)
+        if (i + 1) % 5 == 0:
+            print(f"  {i+1}/{len(ENVS)} envs ({time.perf_counter()-t0:.0f}s)", flush=True)
 
     g = pd.DataFrame(rows)
     hm = g["L_app_HistoryMean"].to_numpy()
@@ -279,12 +332,11 @@ def main():
                 visibility=np.nan, model=r[f"L_app_{name}"] - r["L_app_HistoryMean"],
                 envgap=np.nan))
     long = pd.DataFrame(fitted_rows)
-    out = lambda stem, ext: RES / (f"{stem}.{TAG}.{ext}" if TAG else f"{stem}.{ext}")
-    long.to_csv(out("gaps_full", "csv"), index=False)
+    long.to_csv(_out("gaps_full", "csv"), index=False)
     # wide per-env method ranking
     rank = long.pivot_table(index=["env", "rho", "p_app", "policy"],
                             columns="method", values="L_app")
-    rank.to_csv(out("method_ranking", "csv"))
+    rank.to_csv(_out("method_ranking", "csv"))
 
     # ---------- summary ----------
     def med(col):
@@ -311,7 +363,7 @@ def main():
         L_app_median_by_method={m: float(long[long.method == m]["L_app"].median())
                                 for m in long.method.unique()},
     )
-    out("summary_full", "json").write_text(json.dumps(summary, indent=2))
+    _out("summary_full", "json").write_text(json.dumps(summary, indent=2))
 
     print("\n--- sanity ---")
     print(f"mu_hat pooled: {mu_pool:.3f} (true 1.0)")

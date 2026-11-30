@@ -92,13 +92,16 @@ analysis scripts refuse old files via the `sim.SCHEMA` marker
    (1×1×8 policies × 4 paths, seconds) — end-to-end pipeline check, never a
    source of report numbers; `analyze_full.py results_smoke --n-train 2 --n-val 1`
    etc. take a results dir + split overrides.
-7. **Fragment mode for the compute-split runs** (docs/WORK_SPLIT.md):
-   `analyze_full.py --methods OLS,ANN --tag r1` writes per-runner
-   `gaps_full.<tag>.csv` etc. (heuristic rows included, merge dedupes);
-   `merge_fragments.py` assembles the canonical `gaps_full.csv` /
-   `method_ranking.csv` / `summary_full.json`. The **4th gap** — policy
-   ΔL = L_scenario − L_FCFS — is computed by `analyze_policy.py` on the merged
-   file (gaps: visibility / model / environment / policy).
+7. **Fragment mode for the compute-split runs** (docs/WORK_SPLIT.md), balanced
+   by data env (per-env cost is uniform) with the pooled stage split by method:
+   `analyze_full.py --pooled-only --methods XGBoost,LightGBM --tag r2` →
+   `pooled_losses.<tag>.csv`; after those merge, `analyze_full.py --envs 0-11
+   --tag r1` fits all methods for that env block (joins L_pooled from the
+   merged `pooled_losses.csv`); `merge_fragments.py` assembles the canonical
+   files. **Split-path equivalence verified**: pooled fragments + env-block
+   fragments reproduce the single-machine run to < 1e-6. The **4th gap** —
+   policy ΔL = L_scenario − L_FCFS — is computed by `analyze_policy.py` on the
+   merged file (gaps: visibility / model / environment / policy).
 
 ## Quickstart
 
