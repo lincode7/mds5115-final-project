@@ -1,23 +1,31 @@
-"""Full-design analysis: 10 methods x (scenario-specific + pooled) x 3 gaps.
+"""Full-design analysis: methods x (scenario-specific + pooled) x 3 gaps.
 
-Methods: History Mean, QLEN, LES, HOL, RCS (closed-form, app-visible inputs)
-and fitted OLS / Ridge / LASSO / EBM / XGBoost on the ALL dictionary.
-Scopes: scenario-specific (fit on the environment's 20 train paths, tune on its
-5 val paths, test on its 5 test paths) and pooled (fit on all 45 environments'
-900 train paths, blind to e).  mu_hat is estimated from visible app service
-durations (C-B) of training paths - the true mu never leaks.
+Methods: History Mean, QLEN, LES, LES_old, HOL, RCS (closed-form, app-visible
+inputs; LES_old = the pre-fix LES feature, kept for the paired ablation) and
+fitted OLS / Ridge / LASSO / EBM / XGBoost / RandomForest / ANN / HGB / kNN
+(+ LightGBM when installed: `uv run --with lightgbm`) on the ALL dictionary.
+Scopes: scenario-specific (fit on the environment's 20 train paths, tune on
+its 5 val paths, test on its 5 test paths) and pooled (fit on all
+environments' train paths, blind to e).  mu_hat is estimated from visible app
+service durations (C-B) of training paths - the true mu never leaks.
+kNN is scenario-only (pooling makes pairwise distances infeasible).
 
 Gaps per environment e (slide-4 conventions):
   visibility(e,m) = L_app(m|e) - L_full(m|e)          fitted classes only
   model(e,m)      = L_app(m|e) - L_histmean(e)        negative = beats baseline
   env(e,m)        = L_pooled(m|e) - L_app(m|e)        positive = pooling costs
-Outputs results_full/gaps_full.csv, results_full/summary_full.json.
+Usage: python analyze_full.py [results_dir] [--n-train N] [--n-val N]
+       (default results_dir = results_full; split = 20/5/5 paths)
+Outputs <results_dir>/gaps_full.csv, <results_dir>/summary_full.json.
 """
 import json, sys, time
 from pathlib import Path
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import LinearRegression, Ridge, Lasso
+from sklearn.neighbors import KNeighborsRegressor
+from sklearn.neural_network import MLPRegressor
+from sklearn.ensemble import RandomForestRegressor, HistGradientBoostingRegressor
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -25,14 +33,21 @@ sys.path.insert(0, str(Path(__file__).parent))
 from sim import FEATURES, VIS_FEATURES
 
 HERE = Path(__file__).parent
-RES = HERE / "results_full"
-RHO = (0.50, 0.90, 0.95)
-P_APP = (0.10, 0.50, 0.90)
-N_TRAIN, N_VAL = 20, 5                      # paths 0-19 / 20-24 / 25-29
+_ARGS = sys.argv[1:]
+RES = Path(_ARGS[0]) if _ARGS and not _ARGS[0].startswith("--") else HERE / "results_full"
+
+
+def _arg(flag, default):
+    return int(_ARGS[_ARGS.index(flag) + 1]) if flag in _ARGS else default
+
+
+N_TRAIN = _arg("--n-train", 20)             # paths 0..19 train, then val, then test
+N_VAL = _arg("--n-val", 5)
 RIDGE_ALPHAS = (0.03, 1.0, 30.0)
 LASSO_ALPHAS = (1e-3, 1e-2, 1e-1, 1.0, 10.0)
 IVIS = list(range(len(VIS_FEATURES)))
 IFULL = list(range(len(FEATURES)))
+HEURISTICS = ("HistoryMean", "QLEN", "LES", "LES_old", "HOL", "RCS")
 
 
 def ols():
@@ -60,6 +75,56 @@ def ebm():
                                         max_bins=256, random_state=0)
 
 
+def rf():
+    return RandomForestRegressor(n_estimators=300, min_samples_leaf=5,
+                                 max_features=0.8, n_jobs=8, random_state=0)
+
+
+def ann():
+    # StandardScaler inside the pipeline; early_stopping holds out 10% of train
+    return make_pipeline(
+        StandardScaler(),
+        MLPRegressor(hidden_layer_sizes=(64, 32), learning_rate_init=1e-3,
+                     alpha=1e-4, batch_size=2048, max_iter=400,
+                     early_stopping=True, n_iter_no_change=15, random_state=0))
+
+
+def hgb():
+    return HistGradientBoostingRegressor(
+        max_iter=400, learning_rate=0.1, max_leaf_nodes=31,
+        min_samples_leaf=20, l2_regularization=0.0, early_stopping=True,
+        validation_fraction=0.15, random_state=0)
+
+
+def knn():
+    return make_pipeline(
+        StandardScaler(),
+        KNeighborsRegressor(n_neighbors=25, weights="distance", n_jobs=8))
+
+
+def lgbm():
+    try:
+        from lightgbm import LGBMRegressor
+    except ImportError as e:
+        raise SystemExit("LightGBM not installed — rerun with: "
+                         "uv run --with lightgbm python analyze_full.py") from e
+    return LGBMRegressor(n_estimators=400, learning_rate=0.1, num_leaves=31,
+                         subsample=0.9, colsample_bytree=0.9, random_state=0,
+                         n_jobs=8, verbose=-1)
+
+
+FIT = {"OLS": ols, "Ridge": ridge, "LASSO": lasso, "XGBoost": xgb, "EBM": ebm,
+       "RandomForest": rf, "ANN": ann, "HGB": hgb, "kNN": knn, "LightGBM": lgbm}
+try:
+    import lightgbm  # noqa: F401
+except ImportError:
+    FIT.pop("LightGBM", None)
+    print("note: lightgbm not installed — skipping LightGBM "
+          "(rerun with --with lightgbm to include it)")
+FITTED = list(FIT)
+POOLED_SKIP = {"kNN"}                       # scenario-only (pairwise distances)
+
+
 def fit_linear(make, Xtr, ytr, Xva, yva):
     best, best_m = None, np.inf
     for a in RIDGE_ALPHAS if make is ridge else LASSO_ALPHAS:
@@ -70,6 +135,17 @@ def fit_linear(make, Xtr, ytr, Xva, yva):
     return best
 
 
+def fit_method(name, X, ytr, Xva, yva):
+    """Single computation path for fitting any method on given columns X."""
+    if name == "OLS":
+        return ols().fit(X, ytr)
+    if name in ("Ridge", "LASSO"):
+        return fit_linear(FIT[name], X, ytr, Xva, yva)
+    if name == "XGBoost":
+        return xgb().fit(X, ytr, eval_set=[(Xva, yva)], verbose=False)
+    return FIT[name]().fit(X, ytr)
+
+
 def mse(model, X, y):
     return float(np.mean((model.predict(X) - y) ** 2))
 
@@ -77,11 +153,15 @@ def mse(model, X, y):
 def main():
     t0 = time.perf_counter()
     df = pd.read_parquet(RES / "paths.parquet")
+    if "les_old" not in df.columns:
+        raise SystemExit(f"{RES}/paths.parquet predates the LES fix (no les_old "
+                         "column) — regenerate with run_full.py / run_pilot.py")
     ps = pd.read_csv(RES / "path_stats.csv")
     X_all = df[FEATURES].to_numpy()
     y_all = df["T"].to_numpy()
     env_of = df["env"].to_numpy()
     path_of = df["path"].to_numpy()
+    n_envs = int(df["env"].max()) + 1
 
     def env_masks(ei):
         m = env_of == ei
@@ -92,28 +172,25 @@ def main():
     # mu_hat per environment / pooled, from TRAIN paths only (svc_n-weighted)
     tr_ps = ps[ps.path < N_TRAIN]
     mu_e = {e: float((tr_ps[tr_ps.env == e].mu_hat * tr_ps[tr_ps.env == e].svc_n).sum()
-                     / tr_ps[tr_ps.env == e].svc_n.sum()) for e in range(45)}
+                     / tr_ps[tr_ps.env == e].svc_n.sum()) for e in range(n_envs)}
     mu_pool = float((tr_ps.mu_hat * tr_ps.svc_n).sum() / tr_ps.svc_n.sum())
 
     # ---------- closed-form heuristic predictions ----------
     pred = {}
     hist_scen = np.zeros(len(df)); hist_pool = np.zeros(len(df))
-    for e in range(45):
-        tr, _, _ = env_masks(e)
-        hist_scen[tr] = y_all[tr].mean()
-        hist_scen[env_of == e] = hist_scen[tr][0] if hist_scen[tr].size else 0.0
-    # recompute cleanly: scenario mean per env
-    for e in range(45):
+    for e in range(n_envs):
         tr, _, _ = env_masks(e)
         hist_scen[env_of == e] = y_all[tr].mean()
     hist_pool[:] = y_all[path_of < N_TRAIN].mean()
     pred["HistoryMean"] = hist_scen
     pred["QLEN"] = (df.n_open_app.to_numpy() + 1.0) / np.array([mu_e[e] for e in env_of])
     pred["LES"] = df.les.to_numpy() + (1.0 / np.array([mu_e[e] for e in env_of]) - 1.0)
+    pred["LES_old"] = df.les_old.to_numpy() + (1.0 / np.array([mu_e[e] for e in env_of]) - 1.0)
     pred["HOL"] = df.hol.to_numpy() + (1.0 / np.array([mu_e[e] for e in env_of]) - 1.0)
     pred["RCS"] = df.rcs.to_numpy()
     pool_cols = {"HistoryMean": hist_pool, "QLEN": (df.n_open_app.to_numpy() + 1.0) / mu_pool,
                  "LES": df.les.to_numpy() + (1.0 / mu_pool - 1.0),
+                 "LES_old": df.les_old.to_numpy() + (1.0 / mu_pool - 1.0),
                  "HOL": df.hol.to_numpy() + (1.0 / mu_pool - 1.0), "RCS": df.rcs.to_numpy()}
     print(f"heuristics done ({time.perf_counter()-t0:.0f}s)", flush=True)
 
@@ -123,59 +200,38 @@ def main():
     Xtr_p, ytr_p = Xa[tr_all], y_all[tr_all]
     Xva_p, yva_p = Xa[va_all], y_all[va_all]
     pooled = {}
-    print(f"pooled OLS ({time.perf_counter()-t0:.0f}s)", flush=True)
-    pooled["OLS"] = ols().fit(Xtr_p, ytr_p)
-    print(f"pooled Ridge ({time.perf_counter()-t0:.0f}s)", flush=True)
-    pooled["Ridge"] = fit_linear(ridge, Xtr_p, ytr_p, Xva_p, yva_p)
-    print(f"pooled LASSO ({time.perf_counter()-t0:.0f}s)", flush=True)
-    pooled["LASSO"] = fit_linear(lasso, Xtr_p, ytr_p, Xva_p, yva_p)
-    print(f"pooled XGBoost ({time.perf_counter()-t0:.0f}s)", flush=True)
-    pooled["XGBoost"] = xgb().fit(Xtr_p, ytr_p, eval_set=[(Xva_p, yva_p)], verbose=False)
-    print(f"pooled EBM ({time.perf_counter()-t0:.0f}s)", flush=True)
-    pooled["EBM"] = ebm().fit(Xtr_p, ytr_p)
+    for name in FITTED:
+        if name in POOLED_SKIP:
+            continue
+        print(f"pooled {name} ({time.perf_counter()-t0:.0f}s)", flush=True)
+        pooled[name] = fit_method(name, Xtr_p, ytr_p, Xva_p, yva_p)
     for name in pooled:
         df[f"pred_pooled_{name}"] = pooled[name].predict(Xa)
 
     # ---------- scenario-specific fits + gather ----------
-    FIT = {"OLS": ols, "Ridge": ridge, "LASSO": lasso, "XGBoost": xgb, "EBM": ebm}
-    FITTED = list(FIT)
     rows = []
     histmean_env = {}
-    for e in range(45):
+    for e in range(n_envs):
         tr, va, te = env_masks(e)
         ytr, yva, yte = y_all[tr], y_all[va], y_all[te]
         histmean_env[e] = float(ytr.mean())
         rec = dict(env=e, rho=df["rho"][te].iloc[0], p_app=df["p_app"][te].iloc[0],
                    policy=df["policy"][te].iloc[0], n_test=int(te.sum()))
-        for name in ("HistoryMean", "QLEN", "LES", "HOL", "RCS"):
+        for name in HEURISTICS:
             rec[f"L_app_{name}"] = float(np.mean((pred[name][te] - yte) ** 2))
         for name in FITTED:
-            cols = IVIS
-            Xc = X_all[:, cols]
-            if name == "OLS":
-                m_app = FIT[name]().fit(Xc[tr], ytr)
-            elif name in ("Ridge", "LASSO"):
-                m_app = fit_linear(FIT[name], Xc[tr], ytr, Xc[va], yva)
-            elif name == "XGBoost":
-                m_app = xgb().fit(Xc[tr], ytr, eval_set=[(Xc[va], yva)], verbose=False)
-            else:
-                m_app = ebm().fit(Xc[tr], ytr)
+            Xc = X_all[:, IVIS]
+            m_app = fit_method(name, Xc[tr], ytr, Xc[va], yva)
             rec[f"L_app_{name}"] = mse(m_app, Xc[te], yte)
             Xf = X_all[:, IFULL]
-            if name == "OLS":
-                m_full = FIT[name]().fit(Xf[tr], ytr)
-            elif name in ("Ridge", "LASSO"):
-                m_full = fit_linear(FIT[name], Xf[tr], ytr, Xf[va], yva)
-            elif name == "XGBoost":
-                m_full = xgb().fit(Xf[tr], ytr, eval_set=[(Xf[va], yva)], verbose=False)
-            else:
-                m_full = ebm().fit(Xf[tr], ytr)
+            m_full = fit_method(name, Xf[tr], ytr, Xf[va], yva)
             rec[f"L_full_{name}"] = mse(m_full, Xf[te], yte)
             pc = f"pred_pooled_{name}"
-            rec[f"L_pooled_{name}"] = float(np.mean((df[pc][te] - yte) ** 2))
+            rec[f"L_pooled_{name}"] = (float(np.mean((df[pc][te] - yte) ** 2))
+                                       if pc in df.columns else np.nan)
         rows.append(rec)
         if (e + 1) % 5 == 0:
-            print(f"  env {e+1}/45 ({time.perf_counter()-t0:.0f}s)", flush=True)
+            print(f"  env {e+1}/{n_envs} ({time.perf_counter()-t0:.0f}s)", flush=True)
 
     g = pd.DataFrame(rows)
     hm = g["L_app_HistoryMean"].to_numpy()
@@ -189,7 +245,7 @@ def main():
                 visibility=r[f"L_app_{name}"] - r[f"L_full_{name}"],
                 model=r[f"L_app_{name}"] - r["L_app_HistoryMean"],
                 envgap=r[f"L_pooled_{name}"] - r[f"L_app_{name}"]))
-    for name in ("HistoryMean", "QLEN", "LES", "HOL", "RCS"):
+    for name in HEURISTICS:
         for _, r in g.iterrows():
             fitted_rows.append(dict(
                 env=int(r.env), rho=r.rho, p_app=r.p_app, policy=r.policy, method=name,
@@ -208,19 +264,24 @@ def main():
     def med(col):
         return float(long[col].median())
     summary = dict(
-        scale=dict(environments=45, paths_per_env=30, labels_per_path=1000,
-                   warmup=10000, train_val_test="20/5/5",
-                   methods=["HistoryMean", "QLEN", "LES", "HOL", "RCS",
-                            "OLS", "Ridge", "LASSO", "EBM", "XGBoost"]),
+        scale=dict(environments=n_envs, paths_per_env=int(df["path"].max()) + 1,
+                   train_val_test="20/5/5",
+                   methods=list(HEURISTICS) + FITTED),
         mu_hat_pooled=mu_pool,
         visibility_median_by_method={m: med("visibility") for m in FITTED},
         model_median_by_method={m: float(long[long.method == m]["model"].median())
-                                for m in FITTED + ["HistoryMean", "QLEN", "LES", "HOL", "RCS"]},
+                                for m in FITTED + list(HEURISTICS)},
         model_neg_count={m: int((long[long.method == m]["model"] < 0).sum())
                          for m in FITTED + ["HistoryMean"]},
-        env_mean_by_method={m: float(long[long.method == m]["envgap"].mean()) for m in FITTED},
-        env_median_by_method={m: float(long[long.method == m]["envgap"].median()) for m in FITTED},
-        env_pos_count={m: int((long[long.method == m]["envgap"] > 0).sum()) for m in FITTED},
+        env_mean_by_method={m: (None if m in POOLED_SKIP
+                                else float(long[long.method == m]["envgap"].mean()))
+                            for m in FITTED},
+        env_median_by_method={m: (None if m in POOLED_SKIP
+                                  else float(long[long.method == m]["envgap"].median()))
+                              for m in FITTED},
+        env_pos_count={m: (None if m in POOLED_SKIP
+                           else int((long[long.method == m]["envgap"] > 0).sum()))
+                       for m in FITTED},
         L_app_median_by_method={m: float(long[long.method == m]["L_app"].median())
                                 for m in long.method.unique()},
     )
@@ -233,9 +294,14 @@ def main():
     print("median model gap by method:\n", summary["model_median_by_method"])
     print("env gap mean/median/pos by method:")
     for m in FITTED:
-        print(f"  {m:8s} mean {summary['env_mean_by_method'][m]:8.1f}  "
+        if m in POOLED_SKIP:
+            print(f"  {m:12s} pooled scope skipped (scenario-only)")
+            continue
+        pos = summary['env_pos_count'][m]
+        tot = int(long[long.method == m]["envgap"].notna().sum())
+        print(f"  {m:12s} mean {summary['env_mean_by_method'][m]:8.1f}  "
               f"median {summary['env_median_by_method'][m]:7.1f}  "
-              f"pos {summary['env_pos_count'][m]}/45")
+              f"pos {pos}/{tot}")
     print(f"total {time.perf_counter()-t0:.0f}s")
 
 
