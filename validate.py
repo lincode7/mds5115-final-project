@@ -13,9 +13,13 @@ Protocol (see AGENTS.md §二):
 Usage:
   python validate.py [results_dir] [--n-train N] [--n-val N]
       [--max-rows 150000] [--n-iter 15] [--cv 3]
-Outputs <results_dir>/validation/{reg_paths.csv,cv_table.csv,best_params.json,
-overfit.csv,learning_curves.csv} + figs/ (figures live with their results dir,
-so smoke runs never touch the tracked figure folders).
+      [--methods HGB,ANN,...] [--tag name]
+--methods restricts the run to one runner's method group (FIT is filtered by
+the shared argv parsing in analyze_full, which this module imports); --tag
+suffices to keep per-runner outputs apart. Ridge/LASSO always get their alpha
+paths when selected; feeds analyze_full via --params best_params[.<tag>].json.
+Outputs <results_dir>/validation/{reg_paths,cv_table,overfit,learning_curves
+[.<tag>].csv, best_params[.<tag>].json} + figs/.
 """
 import json, sys, time, warnings
 from pathlib import Path
@@ -49,11 +53,23 @@ MAX_ROWS = _arg("--max-rows", 150_000)
 N_ITER = _arg("--n-iter", 15)
 N_CV = _arg("--cv", 3)
 
+
+def _arg_str(flag, default=None):
+    return _ARGS[_ARGS.index(flag) + 1] if flag in _ARGS else default
+
+
+TAG = _arg_str("--tag")
+
+
+def vout(stem, ext):
+    return OUT / (f"{stem}.{TAG}.{ext}" if TAG else f"{stem}.{ext}")
+
+
 TRAIN_CAP = {"kNN": 20_000}                 # pairwise-distance methods
 VAL_EVAL_ROWS = 50_000                      # cap val predictions for speed
 
 OUT = RES / "validation"
-FIGS = OUT / "figs"
+FIGS = OUT / "figs" if not TAG else OUT / f"figs.{TAG}"
 OUT.mkdir(parents=True, exist_ok=True)
 FIGS.mkdir(exist_ok=True)
 
@@ -65,6 +81,11 @@ SEARCH_GRIDS = {
             "min_samples_leaf": [10, 20, 40], "l2_regularization": [0.0, 0.1, 1.0]},
     "RandomForest": {"max_depth": [None, 12, 20], "min_samples_leaf": [1, 5, 20],
                      "max_features": [0.5, 0.8, 1.0], "n_estimators": [200]},
+    "XGBoost": {"max_depth": [4, 6, 8], "learning_rate": [0.05, 0.1],
+                "subsample": [0.8, 0.9, 1.0], "n_estimators": [200, 400]},
+    "LightGBM": {"num_leaves": [15, 31, 63], "learning_rate": [0.05, 0.1],
+                 "min_child_samples": [10, 20, 40], "n_estimators": [200, 400]},
+    "EBM": {"learning_rate": [0.05, 0.1], "max_bins": [128, 256], "outer_bags": [4, 8]},
     # Pipeline estimators need the <step>__<param> prefix
     "ANN": {"mlpregressor__hidden_layer_sizes": [(64, 32), (128, 64), (32, 16)],
             "mlpregressor__alpha": [1e-5, 1e-4, 1e-3],
@@ -72,7 +93,8 @@ SEARCH_GRIDS = {
     "kNN": {"kneighborsregressor__n_neighbors": [10, 25, 50],
             "kneighborsregressor__weights": ["distance", "uniform"]},
 }
-LEARNING_CURVE_METHODS = ("OLS", "Ridge", "HGB", "RandomForest", "ANN", "kNN")
+# Ridge/LASSO have no search grid: their alpha paths (below) ARE the
+# regularization/hyperparameter selection; OLS has nothing to select.
 FRACTIONS = (0.05, 0.10, 0.25, 0.50, 1.0)
 
 
@@ -128,7 +150,7 @@ def main():
                                  train_mse=float(np.mean((m.predict(Xs) - ys) ** 2)),
                                  val_mse=float(np.mean((m.predict(Xva_e) - yva_e) ** 2))))
     reg = pd.DataFrame(reg_rows)
-    reg.to_csv(OUT / "reg_paths.csv", index=False)
+    reg.to_csv(vout("reg_paths", "csv"), index=False)
     best_a = {fam: float(g.loc[g.val_mse.idxmin(), "alpha"])
               for fam, g in reg.groupby("family")}
     print(f"reg paths done ({time.perf_counter()-t0:.0f}s) best alpha: {best_a}",
@@ -138,6 +160,8 @@ def main():
     cv_rows, best_params = [], {}
     gkf = GroupKFold(n_splits=N_CV)
     for name, grid in SEARCH_GRIDS.items():
+        if name not in FIT:
+            continue                     # not in this runner's method group
         Xs2, ys2, gs2 = rows_for(name)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -152,14 +176,12 @@ def main():
                              for k, v in search.best_params_.items()}
         print(f"search {name}: cv MSE {-search.best_score_:.2f} "
               f"({time.perf_counter()-t0:.0f}s)", flush=True)
-    pd.concat(cv_rows, ignore_index=True).to_csv(OUT / "cv_table.csv", index=False)
-    (OUT / "best_params.json").write_text(json.dumps(best_params, indent=2))
+    pd.concat(cv_rows, ignore_index=True).to_csv(vout("cv_table", "csv"), index=False)
+    vout("best_params", "json").write_text(json.dumps(best_params, indent=2))
 
     # ---------- 3. over/underfitting table (train resubstitution vs val) ----------
     over_rows = []
     for name in FIT:
-        if name in ("XGBoost", "EBM", "LightGBM"):
-            continue                          # extras deps; analyze_full covers them
         Xs2, ys2, _ = rows_for(name)
         if name == "Ridge":
             m = make_pipeline(StandardScaler(),
@@ -176,12 +198,12 @@ def main():
                               gap=va_mse - tr_mse,
                               ratio=va_mse / tr_mse if tr_mse > 0 else np.nan))
     over = pd.DataFrame(over_rows).sort_values("val_mse")
-    over.to_csv(OUT / "overfit.csv", index=False)
+    over.to_csv(vout("overfit", "csv"), index=False)
     print(f"overfit table done ({time.perf_counter()-t0:.0f}s)", flush=True)
 
     # ---------- 4. learning curves (pooled, app features) ----------
     lc_rows = []
-    for name in LEARNING_CURVE_METHODS:
+    for name in FIT:
         Xs2, ys2, _ = rows_for(name)
         for frac in FRACTIONS:
             k = max(200, int(len(ys2) * frac))
@@ -191,7 +213,7 @@ def main():
                                 val_mse=float(np.mean((m.predict(Xva_e) - yva_e) ** 2))))
         print(f"learning curve {name} ({time.perf_counter()-t0:.0f}s)", flush=True)
     lc = pd.DataFrame(lc_rows)
-    lc.to_csv(OUT / "learning_curves.csv", index=False)
+    lc.to_csv(vout("learning_curves", "csv"), index=False)
 
     # ---------- figures ----------
     fig, ax = plt.subplots(1, 2, figsize=(9.2, 3.8))
@@ -202,7 +224,8 @@ def main():
         ax_i.axvline(best_a[fam], ls="--", c="grey", lw=0.8)
         ax_i.set_title(f"{fam} alpha path (pooled)")
         ax_i.set_xlabel("alpha"); ax_i.set_ylabel("MSE"); ax_i.legend()
-    fig.tight_layout(); fig.savefig(FIGS / "figV1_reg_paths.png", dpi=150)
+    fig.tight_layout()
+    fig.savefig(FIGS / (f"figV1_reg_paths.{TAG}.png" if TAG else "figV1_reg_paths.png"), dpi=150)
 
     fig, ax = plt.subplots(figsize=(6.2, 3.8))
     for name, g in lc.groupby("method"):
@@ -210,7 +233,7 @@ def main():
     ax.set_xlabel("train fraction (%)"); ax.set_ylabel("val MSE")
     ax.set_title("learning curves (pooled, app features)")
     ax.legend(fontsize=7); fig.tight_layout()
-    fig.savefig(FIGS / "figV2_learning_curves.png", dpi=150)
+    fig.savefig(FIGS / (f"figV2_learning_curves.{TAG}.png" if TAG else "figV2_learning_curves.png"), dpi=150)
     print(f"done in {time.perf_counter()-t0:.0f}s -> {OUT}, {FIGS}")
 
 

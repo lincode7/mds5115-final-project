@@ -1,104 +1,85 @@
-# 实验矩阵分工 · 7 人（2026-11-30，v2：按环境块均衡）
+# 实验矩阵分工 · 7 人（2026-11-30，v3：统一实验流程 + 按环境块均衡）
 
-> **实验矩阵 = 方法矩阵 × 数据矩阵**。前置环境就绪（`--smoke` 全链绿）。
-> 分片执行已做**等价性验证**：池化片段 + 环境块片段 + `merge_fragments.py`
-> 的结果与单机全跑逐数一致（< 1e-6）。
-> 旧 parquet/结果作废（schema `v2-2026-11-30-les-fix`，脚本自动拦截）。
-> LES vs LES_old 消融已移除——纯 issue 验证，不是实验。
+> **实验矩阵 = 方法矩阵 × 数据矩阵**。前置环境就绪；分片执行已做等价性验证
+> （< 1e-6）；旧结果作废（schema `v2-2026-11-30-les-fix`，脚本自动拦截）。
+> v3 变化：**validate 从 #1 的附带任务改为每个 runner 自己方法组的内建流程**——
+> 每个实验统一走"CV 选参 → 训练 → test 评估 → 曲线查欠/过拟合"，CV 选出的
+> 超参通过 `analyze_full --params` 真实进入训练（闭环已 smoke 验证）。
 
-## 为什么这样切（v1 教训）
+## 统一实验流程（每个实验 = 方法 m × 数据环境 e，全员一致）
 
-v1 按**方法**切组，块与块差 6 倍（EBM/ANN 单方法 ~6h，线性族 ~1h）——单方法
-的计算量不可拆，配平只能靠猜。v2 改按**数据环境**切：每个 env 的计算量天然
-均匀（同样的行数、同样的方法清单），**均衡由结构保证**，不依赖估算。
-唯一不能按 env 拆的是**池化拟合**（全环境 train 合并训练）——总量小
-（~10 次重拟合 ≈ 1–1.5h），按方法分给各人当"池化责任"。
+```
+1. 训练      analyze_full --envs <块> --params validation/best_params.json
+             · 超参来源 = 本方法组的 GroupKFold 随机搜索（validate.py 产出）
+             · Ridge/LASSO 的正则化选型 = α 路径（fit_linear，validate.py 产出）
+             · CR 门（PR review）：写明用的哪组超参、来源是搜索还是 α 路径
+2. test 评估 L_app / L_full / L_pooled 写进 gaps 片段（test path 只碰这一次）
+3. 曲线检查  overfit.csv（train resubstitution vs val 的差与比值）+
+             learning_curves.csv（学习曲线趋势）→ 欠/过拟合判定
+```
+
+**交付三件套**（缺一不算完成）：①模型结构（best_params 项或 α 值 + 特征口径）
+②loss（片段行）③验证通过结论（过拟合比 ≤ 阈值 [kickoff 定，建议 ≤3] + 守恒 OK）。
 
 ## 矩阵定义
 
 - **数据矩阵**：8 策略 × 9 regime = **72 个数据环境**；每环境 30 path
-  （20 train / 5 val / 5 test），warm-up 10k / 1k 标签，seed = 10000×env+path
-  （全员 bit-identical，parquet 各自本地 `run_full.py` 重生成 ~1 min，不传文件）。
+  （20/5/5），warm-up 10k / 1k 标签，seed = 10000×env+path（全员 bit-identical，
+  各自本地 `run_full.py` 重生成 ~1 min，不传文件）。
 - **方法矩阵**：10 拟合方法 × 2 特征口径（app / full）+ 5 免拟合启发式。
-- **实验单元 = (方法, 数据环境)**：20 train path 训练、5 val path 选型、
-  5 test path 出 loss。总实验数 ≈ 1440 次训练 + 10 次池化拟合。
+- 总实验 ≈ 1440 次训练 + 10 次池化拟合（池化不能按 env 拆 → 按方法分人）。
 
-### 每个实验的交付（三件套，缺一不算完成）
+## 6+1 分工（每人 ≈ 1.5–2h 计算 + 验证流程）
 
-1. **模型结构**：超参（`validation/best_params.json` 对应项或工厂默认）+ 特征口径
-2. **loss**：该 cell 的 L_app / L_full / L_pooled（片段 CSV 行）
-3. **验证通过结论**：val 选型完成、过拟合比在阈值内（kickoff 定，建议 ≤3）、
-   对应 sim cell 守恒检查 OK
+| # | 池化责任（阶段 A） | 验证责任（阶段 A，各管各的组） | 环境块（阶段 B） |
+|---|---|---|---|
+| 1 | OLS/Ridge/LASSO 池化（~5 min） | 线性族 α 路径（reg_paths） | `--envs 0-11` |
+| 2 | XGBoost + LightGBM 池化（~10 min） | XGB/LGBM 搜索网格 | `--envs 12-23` |
+| 3 | RandomForest + HGB 池化（~20 min） | RF/HGB 搜索网格 | `--envs 24-35` |
+| 4 | EBM 池化（~30 min） | EBM 搜索网格 | `--envs 36-47` |
+| 5 | ANN 池化（~30 min） | ANN 搜索网格 | `--envs 48-59` |
+| 6 | —（kNN 无池化） | kNN 搜索网格 + **稳健性**（3-seed 子集 × Ridge/HGB）+ thresh b / dine_protect k 扫描仿真 | `--envs 60-71` |
+| 7 | 不跑拟合：两次 merge → **4 gap**（visibility / model / environment / policy）→ 分析写报告 | | |
 
-## 6+1 分工（每人总计算量 ≈ 1–1.5h，±30% 内）
+> 报告小节与池化+验证责任挂钩：#2 GBDT 族、#3 树族、#4 EBM、#5 ANN、
+> #1 仿真/策略 + 线性族 + 验证协议、#6 稳健性、#7 Introduction + Results + 合稿。
 
-### 阶段 A · 池化拟合（并行，按方法认领）
-
-| # | 池化责任 | 估时 |
-|---|---|---|
-| 1 | OLS / Ridge / LASSO 的池化 + **`validate.py` 全量** | ~5 min + ~30 min |
-| 2 | XGBoost + LightGBM 池化 | ~10 min |
-| 3 | RandomForest + HGB 池化 | ~20 min |
-| 4 | EBM 池化 | ~30 min |
-| 5 | ANN 池化 | ~30 min |
-| 6 | —（kNN 仅场景口径，无池化）→ 最先自由进入阶段 B | — |
-
-### 阶段 B · 场景拟合（并行，按环境块认领——结构性均衡）
-
-每人 12 个环境 × 全部方法 × 2 口径 ≈ 240 次训练，约 45–70 min：
-
-| # | 环境块 |
-|---|---|
-| 1 | `--envs 0-11` |
-| 2 | `--envs 12-23` |
-| 3 | `--envs 24-35` |
-| 4 | `--envs 36-47` |
-| 5 | `--envs 48-59` |
-| 6 | `--envs 60-71` + 稳健性（3-seed 子集 × 代表方法 Ridge/HGB）+ thresh b∈{3,8} / dine_protect k∈{2,5} 扫描的仿真生成 |
-
-> 若扫描批准进正式矩阵：新增 env 由全员重切块（扩展 `--envs` 区间即可，机制不变）。
-
-### #7 · 合并 + 4 gap + 报告（不跑拟合）
-
-`merge_fragments.py` 两次（阶段 A 后、阶段 B 后）→ 计算 4 个 gap → 分析写报告：
-visibility（L_app−L_full）/ model（L_app−L_HistoryMean）/ environment
-（L_pooled−L_app）/ **policy**（L_scenario−L_FCFS，`analyze_policy.py`）。
-
-## 统一命令（全员相同，只换参数；extras 人人都带，省心）
+## 统一命令（换参数不换命令）
 
 ```bash
-# M0：本地数据生成（每人，~1 min，bit-identical）
+# M0：本地数据生成（每人，~1 min）
 uv run python run_full.py
 
-# 阶段 A（示例 = #2 的池化责任）
+# 阶段 A（示例 = #3）：池化片段 + 自己方法组的验证
 uv run --with xgboost --with interpret --with lightgbm python analyze_full.py \
-    --pooled-only --methods XGBoost,LightGBM --tag r2
-uv run python merge_fragments.py        # 池化片段集齐后（谁先空闲谁跑）
+    --pooled-only --methods RandomForest,HGB --tag r3
+uv run python validate.py --methods RandomForest,HGB --tag v_r3 \
+    --max-rows 150000 --n-iter 15
+uv run python merge_fragments.py        # 片段集齐后（谁先空闲谁跑；merge 会汇总
+                                        # best_params → 全员阶段 B 的 --params 输入）
 
-# 阶段 B（示例 = #2 的环境块）
+# 阶段 B（示例 = #3）：环境块，训练吃 CV 选出的超参
 uv run --with xgboost --with interpret --with lightgbm python analyze_full.py \
-    --envs 12-23 --tag r2
-uv run python merge_fragments.py
+    --envs 24-35 --tag r3 --params results_full/validation/best_params.json
 
-# #1 额外：uv run python validate.py
+# #1 阶段 B 前追加 QLEN 全状态片段：uv run python add_qlen_fullstate.py
 ```
 
-片段（`pooled_losses.<tag>.csv`、`gaps_full.<tag>.csv` 等小 CSV）提交到自己
-分支并 PR；**阶段 B 开工前必须先合并阶段 A 的池化片段**（env 块要从
-`pooled_losses.csv` 取 L_pooled，缺了会直接报错提示）。
+线性族的正则化：`validate.py --methods Ridge,LASSO` 产出 α 路径
+（`reg_paths`），`fit_linear` 在 val 上选 α——这就是线性族的"CV 选超参 + 正则化"，
+不另走搜索网格。OLS 无可选参数。
 
-## 阶段与报告章节
+## 预期节奏
 
-| 阶段 | 内容 | 谁 |
-|---|---|---|
-| M0（30 min） | 各自本地数据生成 + 认领 | 全员 |
-| M1（~30–60 min） | 池化片段 + validate + merge | #1–#5，#7 盯合并 |
-| M2（~1 h） | 环境块片段 + merge | #1–#6 |
-| M3（1–2 天） | #7 算 4 gap + 报告结果章；方法学小节各人认领；**deck 刷新**——v32 里的数字是修复前（v1）产物，v2 合并后用 `deck_scripts/` 重刷结果页（单机工具，Xuanlin 执行） | 全员 |
+| 阶段 | 内容 | 时长 | 谁 |
+|---|---|---|---|
+| M0 | pull → 本地数据生成 → 认领 | ~30 min | 全员 |
+| M1 | 阶段 A：池化片段 + 自己组的 validate（搜索/α 路径/学习曲线）→ **merge（产出 best_params.json）** | ~30–60 min | #1–#6 并行，#7 盯 merge |
+| M2 | 阶段 B：环境块 `--params` 训练 → gaps 片段 → merge | ~1 h | #1–#6 并行 |
+| M3 | #7 算 4 gap + 结果分析；各人方法学小节；deck 刷新（单机，Xuanlin） | 1–2 天 | 全员 |
 
-报告小节（与池化责任挂钩——谁训练了该方法的池化模型谁写）：#2 GBDT 族小节、
-#3 树族小节、#4 EBM 小节、#5 ANN 小节、#1 仿真/策略 + 验证协议 + Data &
-Experiments、#6 稳健性与敏感性、#7 Introduction + Results（4 gap）+ 合稿。
+每个 PR 过 CR 门：三件套齐 + 超参来源写清 + 片段能被 merge。M2 开工的硬前置：
+**阶段 A 的池化片段与 best_params 已合并**（env 块缺 `pooled_losses.csv` 会拒绝启动）。
 
 ## Kickoff 待定（3 个）
 

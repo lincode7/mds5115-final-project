@@ -28,6 +28,7 @@ Usage:
   python analyze_full.py [results_dir] [--n-train N] [--n-val N]
                          [--methods OLS,ANN,...] [--tag name]
                          [--pooled-only] [--envs "0-11"]
+                         [--params best_params.<tag>.json]
 Outputs <results_dir>/gaps_full.csv, method_ranking.csv, summary_full.json,
 pooled_losses.csv (fragments carry the tag before the extension).
 """
@@ -175,6 +176,10 @@ def _out(stem, ext):
     return RES / (f"{stem}.{TAG}.{ext}" if TAG else f"{stem}.{ext}")
 
 
+_PARAMS_FILE = _arg_str("--params")
+PARAMS = json.loads(Path(_PARAMS_FILE).read_text()) if _PARAMS_FILE else None
+
+
 FITTED = list(FIT)
 POOLED_SKIP = {"kNN"}                       # scenario-only (pairwise distances)
 
@@ -189,15 +194,24 @@ def fit_linear(make, Xtr, ytr, Xva, yva):
     return best
 
 
-def fit_method(name, X, ytr, Xva, yva):
-    """Single computation path for fitting any method on given columns X."""
+def fit_method(name, X, ytr, Xva, yva, params=None):
+    """Single computation path for fitting any method on given columns X.
+    params (from validate.py best_params.json, optional) override factory
+    hyperparams via set_params — keys already carry pipeline prefixes where
+    applicable. Ridge/LASSO ignore it: their alpha selection in fit_linear
+    IS the regularization/CV step."""
+    if params and name in params and name not in ("Ridge", "LASSO", "OLS"):
+        est = FIT[name]()
+        est.set_params(**params[name])
+    else:
+        est = FIT[name]() if name not in ("Ridge", "LASSO") else None
     if name == "OLS":
         return ols().fit(X, ytr)
     if name in ("Ridge", "LASSO"):
         return fit_linear(FIT[name], X, ytr, Xva, yva)
     if name == "XGBoost":
-        return xgb().fit(X, ytr, eval_set=[(Xva, yva)], verbose=False)
-    return FIT[name]().fit(X, ytr)
+        return est.fit(X, ytr, eval_set=[(Xva, yva)], verbose=False)
+    return est.fit(X, ytr)
 
 
 def mse(model, X, y):
@@ -273,7 +287,7 @@ def main():
             if name in POOLED_SKIP:
                 continue
             print(f"pooled {name} ({time.perf_counter()-t0:.0f}s)", flush=True)
-            pooled[name] = fit_method(name, Xtr_p, ytr_p, Xva_p, yva_p)
+            pooled[name] = fit_method(name, Xtr_p, ytr_p, Xva_p, yva_p, params=PARAMS)
         rows_pl = [dict(env=e, method=name, L_pooled=mse(m, Xa[te_m], y_all[te_m]))
                    for e in range(n_envs)
                    for name, m in pooled.items()
@@ -302,10 +316,10 @@ def main():
             rec[f"envgap_{name}"] = lp - rec[f"L_app_{name}"]
         for name in FITTED:
             Xc = X_all[:, IVIS]
-            m_app = fit_method(name, Xc[tr], ytr, Xc[va], yva)
+            m_app = fit_method(name, Xc[tr], ytr, Xc[va], yva, params=PARAMS)
             rec[f"L_app_{name}"] = mse(m_app, Xc[te], yte)
             Xf = X_all[:, IFULL]
-            m_full = fit_method(name, Xf[tr], ytr, Xf[va], yva)
+            m_full = fit_method(name, Xf[tr], ytr, Xf[va], yva, params=PARAMS)
             rec[f"L_full_{name}"] = mse(m_full, Xf[te], yte)
             rec[f"L_pooled_{name}"] = pl_map.get((e, name), np.nan)
         rows.append(rec)

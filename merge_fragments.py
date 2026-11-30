@@ -72,6 +72,23 @@ def main():
                 print(f"WARNING: gap envs {sorted(gap_envs - pl_envs)} "
                       "have no pooled_losses rows (stale pooled file?)")
 
+    # validation fragment families (per-runner method groups)
+    for fam in ("reg_paths", "cv_table", "overfit", "learning_curves"):
+        vfs = sorted(RES.glob(f"validation/{fam}.*.csv"))
+        if vfs:
+            v = pd.concat((pd.read_csv(f) for f in vfs), ignore_index=True)
+            v = v.drop_duplicates()
+            v.to_csv(RES / "validation" / f"{fam}.csv", index=False)
+            did.append(f"validation/{fam}.csv: {len(v)} rows from {len(vfs)} fragments")
+    jfrags = sorted(RES.glob("validation/best_params.*.json"))
+    if jfrags:
+        merged_bp = {}
+        for f in jfrags:
+            merged_bp.update(json.loads(f.read_text()))
+        (RES / "validation" / "best_params.json").write_text(
+            json.dumps(merged_bp, indent=2))
+        did.append(f"validation/best_params.json: {len(merged_bp)} methods")
+
     if not did:
         raise SystemExit(f"no pooled_losses.*.csv or gaps_full.*.csv fragments in {RES}")
     for d in did:

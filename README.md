@@ -30,7 +30,9 @@ make_figs_pages.py      4 results-page charts (7.35x4.6, SymLogNorm heatmaps)
 add_qlen_fullstate.py   QLEN full-state counterpart rows -> gaps_full.qlen.csv fragment
 validate.py             Regularization paths, GroupKFold-by-path hyperparameter
                         search, over/underfitting table + learning curves
-                        -> <res>/validation/ (+ its figs/)
+                        -> <res>/validation/ (+ its figs/); per-runner
+                        --methods/--tag fragments; best_params.json feeds
+                        analyze_full --params (training uses searched configs)
 analyze_policy.py       Policy evaluation: dL = L_scenario - L_FCFS per regime,
                         n-weighted ops pairing (dT_app/dT_dine, reject rate),
                         best policy per regime -> <res>/policy_eval/ (+ its figs/)
@@ -118,7 +120,11 @@ uv run python analyze.py
 
 # Full run (final design; sim ~10 s, fits 1-2 h — or the fragment protocol in docs/WORK_SPLIT.md)
 uv run python run_full.py
-uv run --with xgboost --with interpret --with lightgbm python analyze_full.py
+# validation: GroupKFold hyperparameter search + regularization paths + over/underfit curves
+uv run python validate.py
+# training consumes the searched hyperparams
+uv run --with xgboost --with interpret --with lightgbm python analyze_full.py \
+    --params results_full/validation/best_params.json
 # (PyPI direct was slow — use UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple)
 
 uv run python add_qlen_fullstate.py        # QLEN full-state fragment -> merge_fragments.py
