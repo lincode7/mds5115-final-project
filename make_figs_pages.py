@@ -98,6 +98,7 @@ for i in range(piv.shape[0]):
                 fontsize=9, color="#FFFFFF" if norm(v) < 0.22 or norm(v) > 0.78 else "#3A3653")
 cb = fig.colorbar(im, ax=ax, shrink=0.85, pad=0.02)
 cb.set_label("model gap (min²): fitted − History Mean", fontsize=10)
+cb.set_ticks([])
 for sp in ("left", "bottom"):
     ax.spines[sp].set_color("#8D8D8D")
 fig.tight_layout()
@@ -124,6 +125,7 @@ for i in range(piv3.shape[0]):
                 fontsize=9, color="#FFFFFF" if norm3(v) < 0.22 or norm3(v) > 0.78 else "#3A3653")
 cb = fig.colorbar(im3, ax=ax, shrink=0.85, pad=0.02)
 cb.set_label("env gap (min²): pooled − specific, median", fontsize=10)
+cb.set_ticks([])
 for sp in ("left", "bottom"):
     ax.spines[sp].set_color("#8D8D8D")
 fig.tight_layout()
