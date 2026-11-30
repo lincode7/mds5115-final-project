@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).parent))
-from sim import simulate_path, policy_label, FEATURES
+from sim import SCHEMA, simulate_path, policy_label, FEATURES
 
 RHO = (0.50, 0.90, 0.95)
 P_APP = (0.10, 0.50, 0.90)
@@ -60,7 +60,7 @@ def main():
             df.insert(0, "rho", spec["rho"])
             df.insert(0, "env", ei)
             feat_rows.append(df)
-            ps_row = dict(env=ei, path=j,
+            ps_row = dict(schema=SCHEMA, env=ei, path=j,
                           **{k2: spec[k2] for k2 in ("rho", "p_app", "policy")},
                           theory_mean=st["theory_mean"],
                           n_rejected_app=st["n_rejected_app"])

@@ -24,8 +24,7 @@ emits C. Hence "the in-service order is an app order" holds exactly when a B
 has been observed with no C since (single non-preemptive kitchen); its elapsed
 service time is then visible and LES = age + 1 (cooking constant). When the
 kitchen is idle or cooking an invisible dine-in order, no service age is
-observable and LES = 0. The pre-fix definition (wait of the last app order
-that started + 1) is kept as `les_old` for a paired ablation.
+observable and LES = 0.
 
 Pilot scale (final design: 10k warm-up / 1k app labels / 30 paths per env):
   3,000 warm-up orders, 600 app labels per path, 12 paths per environment.
@@ -33,13 +32,14 @@ Pilot scale (final design: 10k warm-up / 1k app labels / 30 paths per env):
 from collections import deque
 import numpy as np
 
+SCHEMA = "v2-2026-11-30-les-fix"             # feature/policy schema marker
 MU = 1.0
 S_WINDOW = 10
 THETA_PRIOR, THETA_NONPRIOR = 0.6, 0.4
 CAPPED_POLICIES = ("app", "dine")            # window-capped priority family
 
 VIS_FEATURES = [
-    "n_open_app", "n_wait_app", "head_wait", "les", "les_old", "hol", "rcs",
+    "n_open_app", "n_wait_app", "head_wait", "les", "hol", "rcs",
     "arr_5", "arr_15", "start_5", "ready_5",
     "gap1", "gap2", "gap3", "gap4", "gap5",
     "busy_flag", "last_start_flag", "last_ready_flag", "since_last_event",
@@ -104,7 +104,6 @@ def simulate_path(rho, p_app, c, s_count, seed,
     last_app_event_t = -1.0; last_kind = None
     last_app_arr = None
     gaps = deque(maxlen=5)
-    last_start_wait = None                     # wait of last app order seen starting
     last_ready_T = None                        # sojourn of last app order seen ready
     ready_T = deque(maxlen=20); ready_sum = 0.0
     app_svc_start = None                       # start time of the VISIBLE app order
@@ -132,7 +131,6 @@ def simulate_path(rho, p_app, c, s_count, seed,
         # app (a B with no C since, single non-preemptive kitchen), else 0 —
         # the start time of an invisible dine-in order is not observable.
         les = (t - app_svc_start + 1.0) if app_svc_start is not None else 0.0
-        les_old = (last_start_wait + 1.0) if last_start_wait is not None else 0.0
         hol = (head_wait + 1.0) if q["app"] else 0.0
         rcs = last_ready_T if last_ready_T is not None else 0.0
         arr_5 = sum(1 for x in ev["A"] if x >= t - 5.0)
@@ -142,7 +140,7 @@ def simulate_path(rho, p_app, c, s_count, seed,
         g = list(gaps)[::-1] + [0.0] * 5
         busy = 1.0 if (in_svc and in_svc[1] == "app") else 0.0
         hist = ready_sum / len(ready_T) if ready_T else 0.0
-        vis = [float(n_open_app), float(n_wait_app), head_wait, les, les_old,
+        vis = [float(n_open_app), float(n_wait_app), head_wait, les,
                hol, rcs,
                float(arr_5), float(arr_15), float(st_5), float(rd_5),
                g[0], g[1], g[2], g[3], g[4], busy,
@@ -202,8 +200,8 @@ def simulate_path(rho, p_app, c, s_count, seed,
         # pre-2026-11-30 they silently wrote local variables, so `les` was
         # identically 0, `last_start_flag` never fired, and `since_last_event`
         # missed B events in every historical dataset (the "LES modeling"
-        # known issue; see git history for the ablation trail).
-        nonlocal in_svc, app_svc_start, last_start_wait, last_kind, last_app_event_t
+        # known issue; see git history).
+        nonlocal in_svc, app_svc_start, last_kind, last_app_event_t
         ch = pick(t)
         if ch is None:
             return
@@ -213,7 +211,6 @@ def simulate_path(rho, p_app, c, s_count, seed,
         served[ch] += 1
         if ch == "app":
             ev["B"].append(t); last_app_event_t = t; last_kind = "B"
-            last_start_wait = t - a0
             app_svc_start = t
 
     while True:

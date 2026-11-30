@@ -33,6 +33,8 @@ validate.py             Regularization paths, GroupKFold-by-path hyperparameter
 analyze_policy.py       Policy evaluation: dL = L_scenario - L_FCFS per regime,
                         n-weighted ops pairing (dT_app/dT_dine, reject rate),
                         best policy per regime -> <res>/policy_eval/ (+ its figs/)
+merge_fragments.py      Assembles per-runner gaps_full.<tag>.csv fragments into the
+                        canonical gaps_full.csv / method_ranking.csv / summary_full.json
 deck_scripts/           Deck-refresh scripts: the python-pptx provenance chain behind
                         every generated deck page (single-machine tooling, see
                         deck_scripts/README.md — experiment code never imports it)
@@ -53,7 +55,8 @@ without running anything.
 ## 2026-11-30 update — LES fix, policies, models, validation, policy eval
 
 **Schema bump — all existing parquets are stale.** Regenerate before any analysis;
-analysis scripts now fail with a clear message on old files (no `les_old` column).
+analysis scripts refuse old files via the `sim.SCHEMA` marker
+(`v2-2026-11-30-les-fix`, written into `path_stats.csv`).
 
 1. **LES bug root cause found and fixed** (the known "LES modeling" issue):
    `start_service()` reassigned `last_start_wait` / `last_kind` / `last_app_event_t`
@@ -62,9 +65,9 @@ analysis scripts now fail with a clear message on old files (no `les_old` column
    historical dataset. On top of the closure fix, LES now follows the paper: the
    platform sees app B/C events only, so the in-service order's age is observable
    exactly when it is an app order (a B with no C since; single non-preemptive
-   kitchen) — LES = age + 1 (cooking constant), else 0. The intended pre-fix
-   definition (last app start's wait + 1) is kept as the `les_old` column for a
-   paired ablation (`LES_old` heuristic rows in `gaps_full.csv`).
+   kitchen) — LES = age + 1 (cooking constant), else 0. (A paired `les_old`
+   ablation was added and then removed the same day: pure issue-verification,
+   not an experiment — the property tests and git history carry the evidence.)
 2. **Kitchen policy registry + 3 new policies** (dispatch in `sim.py::pick`):
    `prop` (proportional quota θ = arrival share), `thresh` (app admission control,
    reject arrivals while app queue ≥ b; platform circuit-breaker), `dine_protect`
@@ -75,7 +78,7 @@ analysis scripts now fail with a clear message on old files (no `les_old` column
 3. **Models extended to 15 methods**: fitted classes += RandomForest, ANN
    (scaled MLP), HGB, kNN (scenario-only — pooled pairwise distances infeasible),
    LightGBM (lazy: skipped with a note unless `--with lightgbm`). One computation
-   path (`fit_method`); heuristics += `LES_old`.
+   path (`fit_method`).
 4. **Validation module** (`validate.py`): Ridge/LASSO α paths, GroupKFold-by-path
    hyperparameter search (train paths only, deterministic seed-0 subsample,
    per-method row caps), overfit table (train vs val resubstitution gap) +
@@ -89,6 +92,13 @@ analysis scripts now fail with a clear message on old files (no `les_old` column
    (1×1×8 policies × 4 paths, seconds) — end-to-end pipeline check, never a
    source of report numbers; `analyze_full.py results_smoke --n-train 2 --n-val 1`
    etc. take a results dir + split overrides.
+7. **Fragment mode for the compute-split runs** (docs/WORK_SPLIT.md):
+   `analyze_full.py --methods OLS,ANN --tag r1` writes per-runner
+   `gaps_full.<tag>.csv` etc. (heuristic rows included, merge dedupes);
+   `merge_fragments.py` assembles the canonical `gaps_full.csv` /
+   `method_ranking.csv` / `summary_full.json`. The **4th gap** — policy
+   ΔL = L_scenario − L_FCFS — is computed by `analyze_policy.py` on the merged
+   file (gaps: visibility / model / environment / policy).
 
 ## Quickstart
 

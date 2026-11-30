@@ -40,9 +40,10 @@
 4. **每个仿真策略必须过两道检查**才允许进实验矩阵：
    never-stall 断言（有单可做时厨房不空转，`sim.py` 内建）+ FCFS 的 M/M/1
    守恒检查（`run_full.py` 末尾打印，偏差 >15% 必须先解释再入库）。
-5. **改特征 = 改 schema**：`sim.py` 的 `FEATURES` 变化会让旧 parquet 全部失效
-   （按列名读取，缺失列会直接 KeyError）。改特征必须：(a) 保留旧列（如
-   `les_old`）做消融，(b) 在 README 标注 schema 版本，(c) 声明哪些历史结果作废。
+5. **改特征 = 改 schema**：`sim.py` 的 `FEATURES` 或口径变化时必须 bump
+   `sim.SCHEMA` 标记（runners 写进 path_stats.csv，分析脚本据此拒绝旧数据）。
+   需要对照时保留旧列或单独的对照脚本；在 README 标注版本并声明哪些历史结果
+   作废（当前有效 schema：`v2-2026-11-30-les-fix`）。
 6. **结果只生成、不手改**：`results*/` 下所有 CSV/JSON/图由脚本产出；发现数字
    有疑问，改脚本重跑，不许直接编辑结果文件。衍生产物入库，原始 parquet 不入库。
 7. **大跑预算**：先跑 smoke（`uv run python run_full.py --smoke` → `results_smoke/`）

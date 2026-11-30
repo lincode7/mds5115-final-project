@@ -31,7 +31,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 sys.path.insert(0, str(Path(__file__).parent))
-from sim import VIS_FEATURES
+from sim import SCHEMA, VIS_FEATURES
 from analyze_full import FIT, fit_method
 
 HERE = Path(__file__).parent
@@ -79,8 +79,11 @@ FRACTIONS = (0.05, 0.10, 0.25, 0.50, 1.0)
 def main():
     t0 = time.perf_counter()
     df = pd.read_parquet(RES / "paths.parquet")
-    if "les_old" not in df.columns:
-        raise SystemExit(f"{RES}/paths.parquet predates the LES fix — regenerate")
+    ps = pd.read_csv(RES / "path_stats.csv")
+    _found = set(ps["schema"].unique()) if "schema" in ps.columns else set()
+    if _found != {SCHEMA}:
+        raise SystemExit(f"{RES} predates schema {SCHEMA!r} (found "
+                         f"{sorted(_found) or 'no marker'}) — regenerate with run_full.py")
     X_all = df[VIS_FEATURES].to_numpy()          # app-visible features only
     y_all = df["T"].to_numpy()
     env_of = df["env"].to_numpy()

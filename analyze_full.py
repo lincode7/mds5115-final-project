@@ -1,8 +1,7 @@
 """Full-design analysis: methods x (scenario-specific + pooled) x 3 gaps.
 
-Methods: History Mean, QLEN, LES, LES_old, HOL, RCS (closed-form, app-visible
-inputs; LES_old = the pre-fix LES feature, kept for the paired ablation) and
-fitted OLS / Ridge / LASSO / EBM / XGBoost / RandomForest / ANN / HGB / kNN
+Methods: History Mean, QLEN, LES, HOL, RCS (closed-form, app-visible inputs)
+and fitted OLS / Ridge / LASSO / EBM / XGBoost / RandomForest / ANN / HGB / kNN
 (+ LightGBM when installed: `uv run --with lightgbm`) on the ALL dictionary.
 Scopes: scenario-specific (fit on the environment's 20 train paths, tune on
 its 5 val paths, test on its 5 test paths) and pooled (fit on all
@@ -10,13 +9,20 @@ environments' train paths, blind to e).  mu_hat is estimated from visible app
 service durations (C-B) of training paths - the true mu never leaks.
 kNN is scenario-only (pooling makes pairwise distances infeasible).
 
-Gaps per environment e (slide-4 conventions):
+Gaps per environment e (slide-4 conventions; the 4th gap, policy dL vs FCFS,
+is analyze_policy.py's job and runs on the merged gaps_full.csv):
   visibility(e,m) = L_app(m|e) - L_full(m|e)          fitted classes only
   model(e,m)      = L_app(m|e) - L_histmean(e)        negative = beats baseline
   env(e,m)        = L_pooled(m|e) - L_app(m|e)        positive = pooling costs
-Usage: python analyze_full.py [results_dir] [--n-train N] [--n-val N]
-       (default results_dir = results_full; split = 20/5/5 paths)
-Outputs <results_dir>/gaps_full.csv, <results_dir>/summary_full.json.
+
+Fragment mode for the compute-split runs (WORK_SPLIT.md): --methods picks the
+fitted classes this runner owns (heuristics always included, cheap), --tag
+names the runner -> writes gaps_full.<tag>.csv / method_ranking.<tag>.csv /
+summary_full.<tag>.json; merge_fragments.py assembles the canonical files.
+Usage:
+  python analyze_full.py [results_dir] [--n-train N] [--n-val N]
+                         [--methods OLS,ANN,...] [--tag name]
+Outputs <results_dir>/gaps_full.csv, method_ranking.csv, summary_full.json.
 """
 import json, sys, time
 from pathlib import Path
@@ -30,7 +36,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 sys.path.insert(0, str(Path(__file__).parent))
-from sim import FEATURES, VIS_FEATURES
+from sim import FEATURES, SCHEMA, VIS_FEATURES
 
 HERE = Path(__file__).parent
 _ARGS = sys.argv[1:]
@@ -41,13 +47,20 @@ def _arg(flag, default):
     return int(_ARGS[_ARGS.index(flag) + 1]) if flag in _ARGS else default
 
 
+def _arg_str(flag, default=None):
+    return _ARGS[_ARGS.index(flag) + 1] if flag in _ARGS else default
+
+
 N_TRAIN = _arg("--n-train", 20)             # paths 0..19 train, then val, then test
 N_VAL = _arg("--n-val", 5)
+TAG = _arg_str("--tag")                     # fragment name (runner id)
+_METHODS = _arg_str("--methods")
+SELECTED = set(_METHODS.split(",")) if _METHODS else None
 RIDGE_ALPHAS = (0.03, 1.0, 30.0)
 LASSO_ALPHAS = (1e-3, 1e-2, 1e-1, 1.0, 10.0)
 IVIS = list(range(len(VIS_FEATURES)))
 IFULL = list(range(len(FEATURES)))
-HEURISTICS = ("HistoryMean", "QLEN", "LES", "LES_old", "HOL", "RCS")
+HEURISTICS = ("HistoryMean", "QLEN", "LES", "HOL", "RCS")
 
 
 def ols():
@@ -121,6 +134,14 @@ except ImportError:
     FIT.pop("LightGBM", None)
     print("note: lightgbm not installed — skipping LightGBM "
           "(rerun with --with lightgbm to include it)")
+if SELECTED is not None:
+    if not TAG:
+        raise SystemExit("--methods fragment mode requires --tag "
+                         "(canonical gaps_full.csv stays merge-only)")
+    unknown = SELECTED - set(FIT)
+    if unknown:
+        print(f"note: ignoring unknown --methods entries: {sorted(unknown)}")
+    FIT = {k: v for k, v in FIT.items() if k in SELECTED}
 FITTED = list(FIT)
 POOLED_SKIP = {"kNN"}                       # scenario-only (pairwise distances)
 
@@ -150,13 +171,19 @@ def mse(model, X, y):
     return float(np.mean((model.predict(X) - y) ** 2))
 
 
+def _schema_guard(ps, res):
+    found = set(ps["schema"].unique()) if "schema" in ps.columns else set()
+    if found != {SCHEMA}:
+        raise SystemExit(f"{res} predates schema {SCHEMA!r} (found "
+                         f"{sorted(found) or 'no marker'}) — regenerate "
+                         "with run_full.py / run_pilot.py")
+
+
 def main():
     t0 = time.perf_counter()
     df = pd.read_parquet(RES / "paths.parquet")
-    if "les_old" not in df.columns:
-        raise SystemExit(f"{RES}/paths.parquet predates the LES fix (no les_old "
-                         "column) — regenerate with run_full.py / run_pilot.py")
     ps = pd.read_csv(RES / "path_stats.csv")
+    _schema_guard(ps, RES)
     X_all = df[FEATURES].to_numpy()
     y_all = df["T"].to_numpy()
     env_of = df["env"].to_numpy()
@@ -185,12 +212,10 @@ def main():
     pred["HistoryMean"] = hist_scen
     pred["QLEN"] = (df.n_open_app.to_numpy() + 1.0) / np.array([mu_e[e] for e in env_of])
     pred["LES"] = df.les.to_numpy() + (1.0 / np.array([mu_e[e] for e in env_of]) - 1.0)
-    pred["LES_old"] = df.les_old.to_numpy() + (1.0 / np.array([mu_e[e] for e in env_of]) - 1.0)
     pred["HOL"] = df.hol.to_numpy() + (1.0 / np.array([mu_e[e] for e in env_of]) - 1.0)
     pred["RCS"] = df.rcs.to_numpy()
     pool_cols = {"HistoryMean": hist_pool, "QLEN": (df.n_open_app.to_numpy() + 1.0) / mu_pool,
                  "LES": df.les.to_numpy() + (1.0 / mu_pool - 1.0),
-                 "LES_old": df.les_old.to_numpy() + (1.0 / mu_pool - 1.0),
                  "HOL": df.hol.to_numpy() + (1.0 / mu_pool - 1.0), "RCS": df.rcs.to_numpy()}
     print(f"heuristics done ({time.perf_counter()-t0:.0f}s)", flush=True)
 
@@ -254,11 +279,12 @@ def main():
                 visibility=np.nan, model=r[f"L_app_{name}"] - r["L_app_HistoryMean"],
                 envgap=np.nan))
     long = pd.DataFrame(fitted_rows)
-    long.to_csv(RES / "gaps_full.csv", index=False)
+    out = lambda stem, ext: RES / (f"{stem}.{TAG}.{ext}" if TAG else f"{stem}.{ext}")
+    long.to_csv(out("gaps_full", "csv"), index=False)
     # wide per-env method ranking
     rank = long.pivot_table(index=["env", "rho", "p_app", "policy"],
                             columns="method", values="L_app")
-    rank.to_csv(RES / "method_ranking.csv")
+    rank.to_csv(out("method_ranking", "csv"))
 
     # ---------- summary ----------
     def med(col):
@@ -285,7 +311,7 @@ def main():
         L_app_median_by_method={m: float(long[long.method == m]["L_app"].median())
                                 for m in long.method.unique()},
     )
-    (RES / "summary_full.json").write_text(json.dumps(summary, indent=2))
+    out("summary_full", "json").write_text(json.dumps(summary, indent=2))
 
     print("\n--- sanity ---")
     print(f"mu_hat pooled: {mu_pool:.3f} (true 1.0)")
