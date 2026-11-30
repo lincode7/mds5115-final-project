@@ -1,0 +1,131 @@
+# MDS 5115 Final Project — Restaurant App-Order Ready-Time Prediction
+
+Group 8, MDS 5115 (CUHKSZ, AY 2026–27 Term 1). Private collaboration repo.
+
+We extend *Waiting Time Prediction with Invisible Customers* (Kerner, Roet-Green,
+Senderovich, Shaposhnik & Yuan, 2025, M&SOM 27(5):1433–1448 — `docs/paper/`) from an
+FCFS M/M/1 queue with partially visible customers to a restaurant kitchen serving two
+streams: online (app, visible) and dine-in (invisible) orders. Each stream has its own
+FIFO queue; the kitchen picks orders under a **window-capped priority** policy. The
+prediction target is an app order's **ready time** (order-to-ready, including cooking),
+estimated from **app-visible features only**. The original paper's closed forms rely on
+FCFS and no longer apply — see `docs/final_project_simulation.md` (Chinese spec) for
+the environment design and `docs/deck/` for the presentation deck (v31, shipped as
+`Group_8-Restaurant_App_Order_Ready_Time_Predition.pptx`).
+
+## Repo layout
+
+```
+sim.py                  DES: dual Poisson streams, one non-preemptive Exp(1/mu) kitchen,
+                        FCFS or window-capped priority; snapshot features at each app
+                        order's arrival; asserts the spec's never-stall property
+run_pilot.py            Pilot grid runner (45 env x 12 paths)          -> results/
+run_full.py             Final-design grid runner (45 env x 30 paths)   -> results_full/
+analyze.py              Pilot analysis (HistoryMean / Ridge / HistGB)  -> results/ + figs/
+analyze_full.py         Full analysis (10 methods, scoped + pooled)    -> results_full/ + figs_full/
+make_figs_full.py       Full-run figures
+make_figs_pages.py      4 results-page charts (7.35x4.6, SymLogNorm heatmaps)
+compute_pooled_heuristics.py  Pooled-scope env gaps for the 5 heuristics -> gaps_full.csv
+build_slide.py, build_results_pages.py, refresh_*.py
+                        Deck-refresh scripts (single-machine tooling, see below)
+docs/                   Paper PDF, presentation deck (final v31), simulation spec
+results/                Pilot outputs: path_stats.csv, gaps.csv, summary.json
+results_full/           Full outputs: path_stats.csv, gaps_full.csv, method_ranking.csv,
+                        summary_full.json
+figs/, figs_full/, figs_pages/   All figures (SVG/PNG)
+```
+
+Raw per-order trajectories (`results*/paths.parquet`, 50 MB pilot / 124 MB full) are
+**not tracked** — regenerate them with the runners above (~11 s sim for the full run,
+~4 min pilot, plus fit time for the analysis stage). Everything derived from them
+(gaps, stats, summaries, figures) **is** tracked, so collaborators can read all results
+without running anything.
+
+## Quickstart
+
+Requires [uv](https://docs.astral.sh/uv/) (Python ≥ 3.12) — `uv run` resolves the
+environment from `pyproject.toml` automatically.
+
+```bash
+# Pilot (reduced scale, ~4 min cold)
+uv run python run_pilot.py
+uv run python analyze.py
+
+# Full run (final design; sim 11 s, fits ~25 min)
+uv run python run_full.py
+uv run --with xgboost --with interpret python analyze_full.py
+# (PyPI direct was slow — use UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple)
+
+uv run python compute_pooled_heuristics.py
+uv run python make_figs_full.py
+uv run python make_figs_pages.py
+```
+
+## Deck-refresh scripts (single-machine tooling)
+
+`build_slide.py`, `build_results_pages.py`, `refresh_slide_results.py` and
+`refresh_v2*.py` refresh result slides in the working PPTX chain
+(`Restaurant_Final_Project_v15 → v31`) via python-pptx. They use **hardcoded absolute
+paths** on one machine and chain version-to-version, so they will not run as-is for
+collaborators — treat them as documentation of how the deck's result numbers were
+produced. The deck shipped for the group lives at `docs/deck/`. Hand-edits made in
+PowerPoint are part of the chain: never rebuild from an older version.
+
+## Full run (final design, 2026-11-29)
+
+`run_full.py` (45 env x 30 paths, 20/5/5, warm-up 10k, 1k labels/path) +
+`analyze_full.py` (10 methods: HistoryMean/QLEN/LES/HOL/RCS + OLS/Ridge/LASSO/EBM/XGBoost;
+scenario-specific + pooled scopes) + `make_figs_full.py` +
+`refresh_slide_results.py` (refreshes deck slide 11 + restores the slide-3
+method-class label).
+Outputs: `results_full/` (paths.parquet 1.35M rows [gitignored], path_stats.csv,
+gaps_full.csv, method_ranking.csv, summary_full.json), `figs_full/`.
+Results section: `compute_pooled_heuristics.py` (pooled-scope env gaps for the 5
+heuristics -> gaps_full.csv; pooled HistoryMean is catastrophic, median +44.5) +
+`make_figs_pages.py` (4 charts at 7.35x4.6; all heatmaps over (rho x p_app) 9 columns,
+SymLogNorm color (monotonic/lossless across decades); R3 = env-gap heatmap,
+trained-scope methods only (5 fitted + HistoryMean) x (rho x p_app), scope-free
+heuristics omitted; R1 rows = 5 fitted classes + QLEN with full-state counterpart
+(N_all+1)/mu_hat - its gap goes NEGATIVE under priority (FCFS formula misled by the
+full queue), L_full median 16.0 vs L_app 6.6) + `build_results_pages.py` (v23) +
+`refresh_v27.py`/`refresh_v28.py` (page-11 refresh) -> v28 = one-figure-per-page
+results slides 11-14 (visibility / model / environment / method ranking), 14 slides
+total; footers renumbered to N/14. Known stale refs to fix in a later pass: slide 3
+fitted list (OLS/Ridge/XGBoost, missing LASSO/EBM), slide 9 "8 prediction methods =
+360 core evaluations" (now 10 methods / 450 + pooled), slide 10 banner "no outcomes
+yet" (still stale; hypotheses H2/H3 rewritten in v24).
+Deps: `uv run --with xgboost --with interpret python analyze_full.py` (PyPI direct was
+slow - use UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple).
+mu_hat is estimated from visible app service durations (C-B) of training paths.
+
+## Pilot (reduced scale)
+
+Initial results backing the "Initial results: the three gaps at pilot scale" deck
+page. Implements `docs/final_project_simulation.md` + the deck's evaluation page at
+**pilot scale**: 45 environments × **12 paths** (final design: 30), warm-up **10,000**
+orders, **1,000** app labels per path, 8/2/2 split by path.
+
+## Headline pilot numbers (12 paths/env — directional, not final)
+
+- Conservation: FCFS overall mean T = 2.03 / 9.94 / 18.23 min vs M/M/1 theory
+  2 / 10 / 20 at ρ = 0.50 / 0.90 / 0.95 (single-path means disperse widely at
+  ρ ≥ 0.9: ~3 independent congestion blocks per path — aggregate, don't read one path).
+- Visibility gap (boosted): 41/45 environments > 0; mean 0.4→14.0 min² moving
+  (ρ 0.50→0.95) at 10% app share, ≈0 at 90% app share; worst cell (ρ 0.95, 10%)
+  L_app 30.9 vs L_full 16.9 (−45%).
+- Model gap: fitted beats History Mean in 41/45 (boosted) and 45/45 (linear); the
+  gap widens with load because the constant predictor's MSE ≈ Var(T) = 1/(1−ρ)²
+  (4/100/400 vs measured 4.1/110/390). At pilot scale the tuned linear fit edges
+  boosting in 41/45 environments — flag for the final runs.
+- Environment gap is **method-dependent**: pooled-vs-specific MSE is positive in
+  43/45 environments for Ridge (median +0.8…+2.7 min²) but ≈0 for boosted trees
+  (21/45 positive, median ≈ 0).
+
+## Caveats
+
+- 2 test paths per environment (pilot): treat signs and orders of magnitude, not
+  point estimates (the methodology doc's own warning about ρ ≥ 0.95 applies).
+- Snapshot features exclude the arriving order (paper convention); LES/HOL use
+  the deck's "+1 min cooking" constant (μ = 1).
+- Full-state reference uses simulator state at A_i only (queues, in-service,
+  window counters) — never future events, never the policy parameters.

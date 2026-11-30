@@ -1,0 +1,10 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Raw per-order trajectories — regenerable in ~11 s (pilot: ~4 min) by
+# `uv run python run_pilot.py` / `uv run python run_full.py`; only the derived
+# results (gaps / stats / summaries / figures) are tracked.
+results/paths.parquet
+results_full/paths.parquet
