@@ -134,7 +134,8 @@ def main():
           f"(cap {MAX_ROWS:,}), val eval {k_va:,}, n_iter {N_ITER}, cv {N_CV}",
           flush=True)
 
-    # ---------- 1. regularization paths (pooled, Ridge/LASSO) ----------
+    # ---------- 1. regularization paths (pooled, Ridge/LASSO; only if selected) ----------
+    LINEAR_SEL = [f for f in ("Ridge", "LASSO") if f in FIT]
     reg_rows = []
     for family, Grid, make in (
             ("Ridge", RIDGE_GRID,
@@ -142,6 +143,8 @@ def main():
             ("LASSO", LASSO_GRID,
              lambda a: make_pipeline(StandardScaler(),
                                      Lasso(alpha=a, max_iter=5000, tol=1e-3)))):
+        if family not in LINEAR_SEL:
+            continue
         for a in Grid:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", ConvergenceWarning)
@@ -150,9 +153,10 @@ def main():
                                  train_mse=float(np.mean((m.predict(Xs) - ys) ** 2)),
                                  val_mse=float(np.mean((m.predict(Xva_e) - yva_e) ** 2))))
     reg = pd.DataFrame(reg_rows)
-    reg.to_csv(vout("reg_paths", "csv"), index=False)
     best_a = {fam: float(g.loc[g.val_mse.idxmin(), "alpha"])
-              for fam, g in reg.groupby("family")}
+              for fam, g in reg.groupby("family")} if len(reg) else {}
+    if len(reg):
+        reg.to_csv(vout("reg_paths", "csv"), index=False)
     print(f"reg paths done ({time.perf_counter()-t0:.0f}s) best alpha: {best_a}",
           flush=True)
 

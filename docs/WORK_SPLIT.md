@@ -55,6 +55,9 @@ uv run --with xgboost --with interpret --with lightgbm python analyze_full.py \
     --pooled-only --methods RandomForest,HGB --tag r3
 uv run python validate.py --methods RandomForest,HGB --tag v_r3 \
     --max-rows 150000 --n-iter 15
+# extras 规则：validate 只在方法组含 XGBoost/LightGBM/EBM 时需要对应
+# --with（#2 加 --with xgboost --with lightgbm，#4 加 --with interpret）；
+# 纯 sklearn 方法组（#1/#3/#5/#6）不用。
 uv run python merge_fragments.py        # 片段集齐后（谁先空闲谁跑；merge 会汇总
                                         # best_params → 全员阶段 B 的 --params 输入）
 

@@ -7,7 +7,7 @@ Pilot scale: warm-up 10,000 orders, 1,000 app labels per path (final-design
 label/warm-up scale), 12 paths per environment (final: 30).
 --smoke: 1 regime x 8 policies x 4 paths, warm-up 2k, 200 labels -> results_smoke/
 """
-import sys, time, csv
+import sys, time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 import numpy as np

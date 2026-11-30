@@ -1,7 +1,7 @@
 [project]
 name = "mds5115-pilot"
 version = "0.1.0"
-description = "Pilot three-gap experiment for the dual-queue priority extension (MDS 5115 final project)"
+description = "Restaurant app-order ready-time prediction (MDS 5115 final project, Group 8): dual-queue priority simulation, 15-method experiment matrix, validation and policy evaluation"
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=1.26",

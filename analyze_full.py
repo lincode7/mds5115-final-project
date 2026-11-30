@@ -177,7 +177,13 @@ def _out(stem, ext):
 
 
 _PARAMS_FILE = _arg_str("--params")
-PARAMS = json.loads(Path(_PARAMS_FILE).read_text()) if _PARAMS_FILE else None
+if _PARAMS_FILE:
+    if not Path(_PARAMS_FILE).exists():
+        raise SystemExit(f"--params file not found: {_PARAMS_FILE} — "
+                         "run validate.py first and merge_fragments.py to assemble it")
+    PARAMS = json.loads(Path(_PARAMS_FILE).read_text())
+else:
+    PARAMS = None
 
 
 FITTED = list(FIT)

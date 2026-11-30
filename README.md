@@ -114,7 +114,7 @@ uv run python analyze.py
 # Full run (final design; sim ~10 s, fits 1-2 h — or the fragment protocol in docs/WORK_SPLIT.md)
 uv run python run_full.py
 # validation: GroupKFold hyperparameter search + regularization paths + over/underfit curves
-uv run python validate.py
+uv run --with xgboost --with interpret --with lightgbm python validate.py
 # training consumes the searched hyperparams
 uv run --with xgboost --with interpret --with lightgbm python analyze_full.py \
     --params results_full/validation/best_params.json
