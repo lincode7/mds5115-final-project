@@ -30,7 +30,8 @@ add_qlen_fullstate.py   QLEN full-state counterpart rows -> gaps_full.csv
 deck_scripts/           Deck-refresh scripts: the python-pptx provenance chain behind
                         every generated deck page (single-machine tooling, see
                         deck_scripts/README.md — experiment code never imports it)
-docs/                   Paper PDF, presentation deck (final v32), simulation spec
+docs/                   Paper PDF, presentation deck (final v32), simulation spec,
+                        WORK_SPLIT.md (remaining work, 7-person assignment)
 results/                Pilot outputs: path_stats.csv, gaps.csv, summary.json
 results_full/           Full outputs: path_stats.csv, gaps_full.csv, method_ranking.csv,
                         summary_full.json
