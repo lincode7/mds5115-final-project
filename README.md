@@ -57,47 +57,40 @@ grid, plus fit time for the analysis stage). Everything derived from them
 (gaps, stats, summaries, figures) **is** tracked, so collaborators can read all results
 without running anything.
 
-## 2026-11-30 update — LES fix, policies, models, validation, policy eval
+## Environment guide — policies, models, validation, policy eval
 
-**Schema bump — all existing parquets are stale.** Regenerate before any analysis;
-analysis scripts refuse old files via the `sim.SCHEMA` marker
-(`v2-2026-11-30-les-fix`, written into `path_stats.csv`).
+**Schema:** `sim.SCHEMA` (`v2-2026-11-30-les-fix`) is written into
+`path_stats.csv`; analysis scripts refuse files whose marker does not match —
+regenerate with the runners before any analysis.
 
-1. **LES bug root cause found and fixed** (the known "LES modeling" issue):
-   `start_service()` reassigned `last_start_wait` / `last_kind` / `last_app_event_t`
-   without `nonlocal`, silently writing locals — `les` was **identically 0**,
-   `last_start_flag` never fired, and `since_last_event` missed B events in every
-   historical dataset. On top of the closure fix, LES now follows the paper: the
-   platform sees app B/C events only, so the in-service order's age is observable
-   exactly when it is an app order (a B with no C since; single non-preemptive
-   kitchen) — LES = age + 1 (cooking constant), else 0. (A paired `les_old`
-   ablation was added and then removed the same day: pure issue-verification,
-   not an experiment — the property tests and git history carry the evidence.)
-2. **Kitchen policy registry + 3 new policies** (dispatch in `sim.py::pick`):
+1. **Kitchen policy registry + 3 new policies** (dispatch in `sim.py::pick`):
    `prop` (proportional quota θ = arrival share), `thresh` (app admission control,
    reject arrivals while app queue ≥ b; platform circuit-breaker), `dine_protect`
    (serve dine-in first while its queue ≥ k, else FCFS). Window counters are gated
    to the capped family; `n_rejected_app` recorded in `path_stats.csv`.
    `run_pilot.py` / `run_full.py` grids carry 8 policies: FCFS, app/dine-cap7|3,
    prop-quota, app-thresh5, dine-protect3.
-3. **Models extended to 15 methods**: fitted classes += RandomForest, ANN
-   (scaled MLP), HGB, kNN (scenario-only — pooled pairwise distances infeasible),
-   LightGBM (lazy: skipped with a note unless `--with lightgbm`). One computation
+2. **Models — 15 methods**: fitted classes = OLS / Ridge / LASSO / XGBoost / EBM /
+   RandomForest / ANN (scaled MLP) / HGB / kNN (scenario-only — pooled pairwise
+   distances infeasible) / LightGBM (lazy: skipped with a note unless
+   `--with lightgbm`), plus 5 closed-form heuristics. One computation
    path (`fit_method`).
-4. **Validation module** (`validate.py`): Ridge/LASSO α paths, GroupKFold-by-path
+3. **Validation** (`validate.py`): Ridge/LASSO α paths, GroupKFold-by-path
    hyperparameter search (train paths only, deterministic seed-0 subsample,
    per-method row caps), overfit table (train vs val resubstitution gap) +
-   learning curves → `<res>/validation/`.
-5. **Policy evaluation** (`analyze_policy.py`): ΔL = L_scenario − L_FCFS per
+   learning curves → `<res>/validation/`; `best_params.json` feeds
+   `analyze_full --params` — training uses the searched hyperparams
+   (Ridge/LASSO keep their alpha-path selection).
+4. **Policy evaluation** (`analyze_policy.py`): ΔL = L_scenario − L_FCFS per
    regime and scope, n-weighted operational pairing (dT_app / dT_dine vs the FCFS
    cell, app rejection rate), best policy per regime with ops columns alongside
    → `<res>/policy_eval/`. Criterion weighting (prediction only vs
    +operations) is a kickoff decision — WORK_SPLIT.md.
-6. **Smoke mode**: `uv run python run_full.py --smoke` → `results_smoke/`
+5. **Smoke mode**: `uv run python run_full.py --smoke` → `results_smoke/`
    (1×1×8 policies × 4 paths, seconds) — end-to-end pipeline check, never a
    source of report numbers; `analyze_full.py results_smoke --n-train 2 --n-val 1`
    etc. take a results dir + split overrides.
-7. **Fragment mode for the compute-split runs** (docs/WORK_SPLIT.md), balanced
+6. **Fragment mode for the compute-split runs** (docs/WORK_SPLIT.md), balanced
    by data env (per-env cost is uniform) with the pooled stage split by method:
    `analyze_full.py --pooled-only --methods XGBoost,LightGBM --tag r2` →
    `pooled_losses.<tag>.csv`; after those merge, `analyze_full.py --envs 0-11
@@ -147,7 +140,7 @@ version.
 
 ## Full run — v1 record (superseded; v2 = the 7-person matrix run in docs/WORK_SPLIT.md)
 
-The v1 full-design outputs (45 envs, 5 policies, **pre-LES-fix features**) were
+The v1 full-design outputs (45 envs, 5 policies, old schema) were
 **purged on 2026-11-30** — every number below is a historical record of that era,
 not current results. M1 (docs/WORK_SPLIT.md) regenerates `results_full/` with
 15 methods × 8 policies × 72 environments via the fragment protocol. The shipped
