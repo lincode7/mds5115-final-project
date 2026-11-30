@@ -10,7 +10,7 @@ FIFO queue; the kitchen picks orders under a **window-capped priority** policy. 
 prediction target is an app order's **ready time** (order-to-ready, including cooking),
 estimated from **app-visible features only**. The original paper's closed forms rely on
 FCFS and no longer apply — see `docs/final_project_simulation.md` (Chinese spec) for
-the environment design and `docs/deck/` for the presentation deck (v31, shipped as
+the environment design and `docs/deck/` for the presentation deck (v32, shipped as
 `Group_8-Restaurant_App_Order_Ready_Time_Predition.pptx`).
 
 ## Repo layout
@@ -26,9 +26,11 @@ analyze_full.py         Full analysis (10 methods, scoped + pooled)    -> result
 make_figs_full.py       Full-run figures
 make_figs_pages.py      4 results-page charts (7.35x4.6, SymLogNorm heatmaps)
 compute_pooled_heuristics.py  Pooled-scope env gaps for the 5 heuristics -> gaps_full.csv
-build_slide.py, build_results_pages.py, refresh_*.py
-                        Deck-refresh scripts (single-machine tooling, see below)
-docs/                   Paper PDF, presentation deck (final v31), simulation spec
+add_qlen_fullstate.py   QLEN full-state counterpart rows -> gaps_full.csv
+deck_scripts/           Deck-refresh scripts: the python-pptx provenance chain behind
+                        every generated deck page (single-machine tooling, see
+                        deck_scripts/README.md — experiment code never imports it)
+docs/                   Paper PDF, presentation deck (final v32), simulation spec
 results/                Pilot outputs: path_stats.csv, gaps.csv, summary.json
 results_full/           Full outputs: path_stats.csv, gaps_full.csv, method_ranking.csv,
                         summary_full.json
@@ -63,20 +65,23 @@ uv run python make_figs_pages.py
 
 ## Deck-refresh scripts (single-machine tooling)
 
-`build_slide.py`, `build_results_pages.py`, `refresh_slide_results.py` and
-`refresh_v2*.py` refresh result slides in the working PPTX chain
-(`Restaurant_Final_Project_v15 → v31`) via python-pptx. They use **hardcoded absolute
-paths** on one machine and chain version-to-version, so they will not run as-is for
-collaborators — treat them as documentation of how the deck's result numbers were
-produced. The deck shipped for the group lives at `docs/deck/`. Hand-edits made in
-PowerPoint are part of the chain: never rebuild from an older version.
+`deck_scripts/` holds the python-pptx refreshers behind every generated page of the
+deck chain (`Restaurant_Final_Project_v15 → v31`, then the user-edited `Group_8` file →
+`v32`); the version-by-version chain is documented in `deck_scripts/README.md`. The
+experiment pipeline (repo root) never writes to the deck and never imports these — the
+only coupling is one-way: deck scripts read `results*/` CSV/JSON. They use **hardcoded
+absolute paths** on one machine and chain version-to-version, so they will not run
+as-is for collaborators — treat them as documentation of how the deck's result numbers
+were produced. The deck shipped for the group lives at `docs/deck/` (currently v32).
+Hand-edits made in PowerPoint are part of the chain: never rebuild from an older
+version.
 
 ## Full run (final design, 2026-11-29)
 
 `run_full.py` (45 env x 30 paths, 20/5/5, warm-up 10k, 1k labels/path) +
 `analyze_full.py` (10 methods: HistoryMean/QLEN/LES/HOL/RCS + OLS/Ridge/LASSO/EBM/XGBoost;
 scenario-specific + pooled scopes) + `make_figs_full.py` +
-`refresh_slide_results.py` (refreshes deck slide 11 + restores the slide-3
+`deck_scripts/refresh_slide_results.py` (refreshes deck slide 11 + restores the slide-3
 method-class label).
 Outputs: `results_full/` (paths.parquet 1.35M rows [gitignored], path_stats.csv,
 gaps_full.csv, method_ranking.csv, summary_full.json), `figs_full/`.
@@ -87,8 +92,9 @@ SymLogNorm color (monotonic/lossless across decades); R3 = env-gap heatmap,
 trained-scope methods only (5 fitted + HistoryMean) x (rho x p_app), scope-free
 heuristics omitted; R1 rows = 5 fitted classes + QLEN with full-state counterpart
 (N_all+1)/mu_hat - its gap goes NEGATIVE under priority (FCFS formula misled by the
-full queue), L_full median 16.0 vs L_app 6.6) + `build_results_pages.py` (v23) +
-`refresh_v27.py`/`refresh_v28.py` (page-11 refresh) -> v28 = one-figure-per-page
+full queue), L_full median 16.0 vs L_app 6.6) + `deck_scripts/build_results_pages.py`
+(v23) + `deck_scripts/refresh_v27.py`/`deck_scripts/refresh_v28.py` (page-11 refresh)
+-> v28 = one-figure-per-page
 results slides 11-14 (visibility / model / environment / method ranking), 14 slides
 total; footers renumbered to N/14. Known stale refs to fix in a later pass: slide 3
 fitted list (OLS/Ridge/XGBoost, missing LASSO/EBM), slide 9 "8 prediction methods =
