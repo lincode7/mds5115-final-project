@@ -11,13 +11,16 @@
    git checkout -b <你的GitHub用户名> origin/main   # 首次
    git checkout <你的GitHub用户名>                   # 后续
    ```
-2. **任何变更前，先把分支 rebase 到远程 main**（保持线性历史，避免 merge commit）：
+2. **两个时点必须 rebase 到远程 main：任何变更开始前，以及每次 push 前**
+   （保持线性历史，避免 merge commit）：
    ```bash
    git fetch origin
-   git rebase origin/main          # 有未提交改动先 commit 或 stash
+   git rebase origin/main          # 变更前：拿到最新基线；push 前：确认没人先推
+   # 有未提交改动先 commit 或 stash
    # 冲突时：解决 → git rebase --continue；绝不 git rebase --abort 后撒手不管
    ```
-3. 提交完成后 `git push origin <你的GitHub用户名>`，在 GitHub 上开 PR 到 `main`；
+3. push 用 `git push origin <你的GitHub用户名>`（被拒 = 有人先推了 → 回到第 2 步
+   rebase 再推），然后在 GitHub 上开 PR 到 `main`；
    PR 描述写清：改了什么、为什么、如何验证（命令 + 关键输出）。
 4. `main` 由仓库所有者（或 PR 审核通过后）合并；合并后所有人重复第 2 步。
 5. **提交纪律**：小步提交、每提交一个逻辑单元（一个模块/一个修复）；提交信息
