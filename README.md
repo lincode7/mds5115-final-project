@@ -28,21 +28,39 @@ analyze_full.py         Full analysis (15 methods: 5 heuristics + 10 fitted,
 make_figs_full.py       Full-run figures
 make_figs_pages.py      4 results-page charts (7.35x4.6, SymLogNorm heatmaps)
 add_qlen_fullstate.py   QLEN full-state counterpart rows -> gaps_full.qlen.csv fragment
-validate.py             Regularization paths, GroupKFold-by-path hyperparameter
-                        search, over/underfitting table + learning curves
-                        -> <res>/validation/ (+ its figs/); per-runner
-                        --methods/--tag fragments; best_params.json feeds
-                        analyze_full --params (training uses searched configs)
+validate.py             Two-track GroupKFold validation -> <res>/validation/:
+                        --pooled-only (Track A: one CV per method on pooled
+                        rows -> best_params_pooled) and --envs (Track B:
+                        per-environment CV -> best_params_env) — every
+                        experiment env runs cv -> best_params -> fit -> loss.
+                        Ridge/LASSO alpha IS their hyperparameter (fold-MSE
+                        selection on train rows, written to best_params);
+                        overfit tables & learning curves evaluate the
+                        CV-selected params; per-runner --methods/--tag
+                        fragments
+analyze_full.py         Full analysis (15 methods: 5 heuristics + 10 fitted,
+                        scoped + pooled); two INDEPENDENT compute tracks:
+                        --pooled-only/--methods (Track A) and --envs (Track B,
+                        no Track A dependency — L_pooled is NaN until merge);
+                        --params consumes validate.py's best_params files
+                        (comma-separated, auto-detected pooled-flat vs
+                        per-env-nested) so training uses the searched configs
 analyze_policy.py       Policy evaluation: dL = L_scenario - L_FCFS per regime,
                         n-weighted ops pairing (dT_app/dT_dine, reject rate),
                         best policy per regime -> <res>/policy_eval/ (+ its figs/)
-merge_fragments.py      Assembles per-runner gaps_full.<tag>.csv fragments into the
-                        canonical gaps_full.csv / method_ranking.csv / summary_full.json
+merge_fragments.py      Assembles per-runner fragments into the canonical
+                        gaps_full.csv / pooled_losses.csv / method_ranking.csv /
+                        summary_full.json (recomputed via analyze_full.build_summary,
+                        never assembled from fragment stats) + validation/
+                        best_params deep-merge; HARD gates: 72x15 gaps coverage,
+                        72x9 pooled coverage, best_params conflicts abort the
+                        merge (a forgotten --with extra can no longer poison
+                        results)
 deck_scripts/           Deck-refresh scripts: the python-pptx provenance chain behind
                         every generated deck page (single-machine tooling, see
                         deck_scripts/README.md — experiment code never imports it)
 docs/                   Paper PDF, presentation deck (final v32), simulation spec,
-                        WORK_SPLIT.md (remaining work, 7-person assignment)
+                        WORK_SPLIT.md (experiment matrix, 6+1-person split)
 results/                Pilot outputs: path_stats.csv, gaps.csv, summary.json
 results_full/           Full outputs: path_stats.csv, gaps_full.csv, method_ranking.csv,
                         summary_full.json
@@ -75,12 +93,21 @@ regenerate with the runners before any analysis.
    distances infeasible) / LightGBM (lazy: skipped with a note unless
    `--with lightgbm`), plus 5 closed-form heuristics. One computation
    path (`fit_method`).
-3. **Validation** (`validate.py`): Ridge/LASSO α paths, GroupKFold-by-path
-   hyperparameter search (train paths only, deterministic seed-0 subsample,
-   per-method row caps), overfit table (train vs val resubstitution gap) +
-   learning curves → `<res>/validation/`; `best_params.json` feeds
-   `analyze_full --params` — training uses the searched hyperparams
-   (Ridge/LASSO keep their alpha-path selection).
+3. **Validation** (`validate.py`, two tracks): Ridge/LASSO α paths, GroupKFold
+   by path (train paths only, deterministic seed-0 subsample, per-method row
+   caps) — Track A `--pooled-only` searches once per method on the pooled rows
+   (best_params_pooled), Track B `--envs "0-11"` gives EVERY environment its own
+   CV on its own 20 train paths (best_params_env) — the closed
+   cv -> best_params -> fit -> loss loop per experiment env. Ridge/LASSO alpha
+   is selected by fold MSE on train rows and written into best_params;
+   over/underfit tables + learning curves evaluate the CV-selected params →
+   `<res>/validation/`; both best_params files feed `analyze_full --params`
+   (Ridge/LASSO then fit directly at the CV alpha — the val-side alpha fallback
+   only fires without --params, e.g. smoke runs). XGBoost keeps val-side early
+   stopping at fit time; its SEARCH estimator drops early stopping (no eval_set
+   inside cross-validation) and the n_estimators grid carries the length choice.
+   CV folds run inner n_jobs=1 (under the search's n_jobs) so results are
+   deterministic — no multi-threaded floating-point tie flips.
 4. **Policy evaluation** (`analyze_policy.py`): ΔL = L_scenario − L_FCFS per
    regime and scope, n-weighted operational pairing (dT_app / dT_dine vs the FCFS
    cell, app rejection rate), best policy per regime with ops columns alongside
@@ -90,16 +117,22 @@ regenerate with the runners before any analysis.
    (1×1×8 policies × 4 paths, seconds) — end-to-end pipeline check, never a
    source of report numbers; `analyze_full.py results_smoke --n-train 2 --n-val 1`
    etc. take a results dir + split overrides.
-6. **Fragment mode for the compute-split runs** (docs/WORK_SPLIT.md), balanced
-   by data env (per-env cost is uniform) with the pooled stage split by method:
-   `analyze_full.py --pooled-only --methods XGBoost,LightGBM --tag r2` →
-   `pooled_losses.<tag>.csv`; after those merge, `analyze_full.py --envs 0-11
-   --tag r1` fits all methods for that env block (joins L_pooled from the
-   merged `pooled_losses.csv`); `merge_fragments.py` assembles the canonical
-   files. **Split-path equivalence verified**: pooled fragments + env-block
-   fragments reproduce the single-machine run to < 1e-6. The **4th gap** —
-   policy ΔL = L_scenario − L_FCFS — is computed by `analyze_policy.py` on the
-   merged file (gaps: visibility / model / environment / policy).
+6. **Fragment mode for the compute-split runs** (docs/WORK_SPLIT.md): the two
+   tracks run independently per runner, no intermediate sync —
+   Track A: `validate.py --pooled-only --methods XGBoost,LightGBM --tag r2`
+   then `analyze_full.py --pooled-only --methods XGBoost,LightGBM --tag r2
+   --params results_full/validation/best_params_pooled.r2.json`
+   → `pooled_losses.r2.csv`;
+   Track B: `validate.py --envs 0-11 --tag r1` (per-env CV) then
+   `analyze_full.py --envs 0-11 --tag r1
+   --params results_full/validation/best_params_env.r1.json` →
+   `gaps_full.r1.csv` (fitted L_pooled=NaN by design). After all runners'
+   PRs, `merge_fragments.py` joins pooled into gaps, computes envgap,
+   recomputes summary_full.json via `build_summary`, deep-merges best_params,
+   and enforces coverage/conflict gates; `analyze_policy.py` then computes the
+   4th gap (policy ΔL = L_scenario − L_FCFS). **Split-path equivalence
+   verified**: 6-runner fragments + merge reproduce the single-machine run
+   (best_params bit-identical; all losses < 1e-12).
 
 ## Quickstart
 
@@ -111,16 +144,18 @@ environment from `pyproject.toml` automatically.
 uv run python run_pilot.py
 uv run python analyze.py
 
-# Full run (final design; sim ~10 s, fits 1-2 h — or the fragment protocol in docs/WORK_SPLIT.md)
+# Full run (final design; sim ~15 s — or the fragment protocol in docs/WORK_SPLIT.md)
 uv run python run_full.py
-# validation: GroupKFold hyperparameter search + regularization paths + over/underfit curves
+# validation: two-track GroupKFold search -> best_params_{pooled,env}.json
 uv run --with xgboost --with interpret --with lightgbm python validate.py
-# training consumes the searched hyperparams
+# training consumes the searched hyperparams (comma-separated, auto-detected)
 uv run --with xgboost --with interpret --with lightgbm python analyze_full.py \
-    --params results_full/validation/best_params.json
+    --params results_full/validation/best_params_pooled.json,results_full/validation/best_params_env.json
 # (PyPI direct was slow — use UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple)
 
 uv run python add_qlen_fullstate.py        # QLEN full-state fragment -> merge_fragments.py
+uv run python merge_fragments.py           # fold fragments (incl. qlen) into the canonical files
+uv run python analyze_policy.py            # 4th gap: policy dL vs FCFS
 uv run python make_figs_full.py
 uv run python make_figs_pages.py
 ```
