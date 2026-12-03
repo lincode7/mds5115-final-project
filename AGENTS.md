@@ -46,12 +46,12 @@
    作废（当前有效 schema：`v2-2026-11-30-les-fix`）。
 6. **结果只生成、不手改**：`results*/` 下所有 CSV/JSON/图由脚本产出；发现数字
    有疑问，改脚本重跑，不许直接编辑结果文件。衍生产物入库，原始 parquet 不入库。
-7. **大跑预算**：先跑 smoke（`uv run python run_full.py --smoke` → `results_smoke/`）
+7. **大跑预算**：先跑 smoke（`uv run python run_full.py --scale smoke` → `results_smoke/`）
    验证全链，再跑全量；全量拟合数小时，分块跑、记录耗时与断点位置
    （parquet 重生成只要 ~11 s，拟合才贵）。
-8. **同一指标只有一条计算路径**：ΔL/三 gap 等"指标定义"只写在对应分析脚本里
-   （`analyze_full.py` / `analyze_policy.py` / `validate.py`），别处引用结果，
-   不重新实现公式。
+8. **同一指标只有一条计算路径**：三阶段各管各的指标——阶段 2 `validate.py`（CV 选型）
+   + `analyze_full.py`（fit→loss 记录），阶段 3 `merge_fragments.py`（全部 4 个 gap：
+   visibility / model / envgap / policy ΔL）；别处引用结果，不重新实现公式。
 
 ## 三、报告纪律
 
@@ -60,7 +60,7 @@
 2. **报告中的一切结果数字必须脚本生成自 `results*/` CSV/JSON**（宏/表格/图），
    禁止手打——手打数字必漂移（已有前车之鉴：15 个手打数字错 3 个）。
    对比必须同口径（同一 scope、同一 harness）。
-3. 图表由脚本生成（`make_figs_*.py` / `validate.py` / `analyze_policy.py`），
+3. 图表由脚本生成（`make_figs_*.py` / `validate.py` / `merge_fragments.py`），
    SVG/PNG 入库，报告引用文件而不是截图。
 4. 引用外部来源（论文、AI 工具、代码片段）必须标注；AI 协作按课程政策披露。
 5. deck 相关：结果页的数字由 `deck_scripts/` 刷新（python-pptx），**永远从

@@ -132,8 +132,8 @@ fig.savefig(FIGS / "figR3_envgap.png"); plt.close(fig)
 
 # ---- R4: method ranking, median test MSE (horizontal bars) ----
 med = long.groupby("method")["L_app"].median().sort_values()
-from analyze_full import FITTED, HEURISTICS          # single source of roster truth
-fitted = set(FITTED)
+from analyze_full import FITTED_ALL                   # single source of roster truth
+fitted = set(FITTED_ALL)
 fig, ax = plt.subplots(figsize=(W, H), dpi=200)
 names = list(med.index)[::-1]
 vals = list(med.values)[::-1]

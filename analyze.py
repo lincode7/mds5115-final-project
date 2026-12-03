@@ -76,7 +76,7 @@ def main():
     _found = set(ps["schema"].unique()) if "schema" in ps.columns else set()
     if _found != {SCHEMA}:
         raise SystemExit(f"{RES} predates schema {SCHEMA!r} (found "
-                         f"{sorted(_found) or 'no marker'}) — regenerate with run_pilot.py")
+                         f"{sorted(_found) or 'no marker'}) — regenerate with run_full.py --scale pilot")
     X_all = df[FEATURES].to_numpy()
     y_all = df["T"].to_numpy()
     env_of = df["env"].to_numpy()
