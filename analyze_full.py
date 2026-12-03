@@ -1,4 +1,14 @@
-"""Full-design analysis: methods x (scenario-specific + pooled) x 3 gaps.
+"""Stage 2 (跑实验) of the pipeline: fit every experiment, write its loss records.
+
+Pipeline (docs/WORK_SPLIT.md): run_full.py (stage 1, 实验环境准备)
+-> validate.py cv -> best_params + THIS SCRIPT fit -> loss (stage 2, 跑实验,
+two tracks) -> merge_fragments.py (stage 3, gap 计算: every gap, once).
+
+Experiment = (env, method); the app/full feature scopes are its two arms.
+The record written per experiment carries ONLY its own losses, L_app and
+L_full - no gaps, no other experiment's numbers. QLEN's full-state arm
+(N_all + 1) / mu_e is computed here natively, so the QLEN record carries
+L_full too; other heuristics have no full-state counterpart (L_full = NaN).
 
 Methods: History Mean, QLEN, LES, HOL, RCS (closed-form, app-visible inputs)
 and fitted OLS / Ridge / LASSO / EBM / XGBoost / RandomForest / ANN / HGB / kNN
@@ -9,30 +19,20 @@ environments' train paths, blind to e).  mu_hat is estimated from visible app
 service durations (C-B) of training paths - the true mu never leaks.
 kNN is scenario-only (pooling makes pairwise distances infeasible).
 
-Gaps per environment e (slide-4 conventions; the 4th gap, policy dL vs FCFS,
-is analyze_policy.py's job and runs on the merged gaps_full.csv):
-  visibility(e,m) = L_app(m|e) - L_full(m|e)          fitted classes only
-  model(e,m)      = L_app(m|e) - L_histmean(e)        negative = beats baseline
-  env(e,m)        = L_pooled(m|e) - L_app(m|e)        positive = pooling costs
-
-Two INDEPENDENT compute tracks (docs/WORK_SPLIT.md) — no intermediate sync
-point; merge_fragments.py joins them and owns every cross-track quantity:
+Two INDEPENDENT compute tracks - no intermediate sync point:
   Track A  --pooled-only --methods M --tag T
            pooled fits for method group M (the pooled stage cannot decompose
            by env, hence it is split by method across runners), consuming the
            POOLED best_params file -> pooled_losses.T.csv (env, method,
            L_pooled). Touches nothing else.
   Track B  --envs "0-11" --tag T [--params ...]
-           scenario fits for those envs, ALL methods x app/full scopes,
-           consuming the PER-ENV best_params file -> gaps_full.T.csv.
-           Heuristic rows carry their closed-form pooled scope inline;
-           fitted rows carry L_pooled = NaN by design — merge_fragments.py
-           joins pooled_losses and computes envgap. Track B never reads
-           Track A outputs, so the tracks run in any order, in parallel,
-           and each runner finishes independently.
+           scenario fits for those envs, ALL methods x both arms, consuming
+           the PER-ENV best_params file -> gaps_full.T.csv records
+           (env, rho, p_app, policy, method, L_app, L_full). Track B never
+           reads Track A outputs, so the tracks run in any order, in
+           parallel, and each runner finishes independently.
   full mode (no flags)
-           pooled + all envs on one machine: canonical outputs with envgap
-           computed inline; also writes pooled_losses.csv as a byproduct.
+           pooled + all envs on one machine: same records, one machine.
 
 Hyperparameters come from validate.py's GroupKFold search via --params
 (comma-separated files; auto-detected as pooled-flat {"method": params} or
@@ -40,19 +40,15 @@ per-env nested {"<env>": {method: params}}). Ridge/LASSO consume the CV-
 selected alpha directly; without --params they fall back to val-side alpha
 selection (smoke mode). XGBoost keeps val-side early stopping at fit time.
 
-summary_full.json has ONE computation path: build_summary() below, called by
-the full mode here AND by merge_fragments.py on the merged table — never
-re-derive summary metrics anywhere else.
-
 Usage:
   python analyze_full.py [results_dir] [--n-train N] [--n-val N]
                          [--methods OLS,ANN,...] [--tag name]
                          [--pooled-only] [--envs "0-11"]
                          [--params f1.json,f2.json]
-Outputs <results_dir>/gaps_full.csv, method_ranking.csv, summary_full.json,
-pooled_losses.csv (fragments carry the tag before the extension; fragment
-runs write gaps only — method ranking and summary are merge-side
-recomputations from the assembled table).
+Outputs loss records only - gaps_full[.T].csv (env x method records:
+L_app / L_full) and pooled_losses[.T].csv (Track A). Every gap (visibility /
+model / envgap / policy), method_ranking.csv and summary_full.json are
+stage-3 products of merge_fragments.py and are never written here.
 """
 import json, sys, time
 from collections import defaultdict
@@ -270,7 +266,7 @@ def schema_guard(ps, res):
     if found != {SCHEMA}:
         raise SystemExit(f"{res} predates schema {SCHEMA!r} (found "
                          f"{sorted(found) or 'no marker'}) — regenerate "
-                         "with run_full.py / run_pilot.py")
+                         "with run_full.py")
 
 
 def build_summary(long, mu_pool, n_envs, n_paths, n_train, n_val):
@@ -326,7 +322,6 @@ def main():
     env_of = df["env"].to_numpy()
     path_of = df["path"].to_numpy()
     n_envs = int(df["env"].max()) + 1
-    n_paths = int(df["path"].max()) + 1
 
     def env_masks(ei):
         m = env_of == ei
@@ -334,11 +329,10 @@ def main():
                 m & (path_of >= N_TRAIN) & (path_of < N_TRAIN + N_VAL),
                 m & (path_of >= N_TRAIN + N_VAL))
 
-    # mu_hat per environment / pooled, from TRAIN paths only (svc_n-weighted)
+    # mu_hat per environment, from TRAIN paths only (svc_n-weighted)
     tr_ps = ps[ps.path < N_TRAIN]
     mu_e = {e: float((tr_ps[tr_ps.env == e].mu_hat * tr_ps[tr_ps.env == e].svc_n).sum()
                      / tr_ps[tr_ps.env == e].svc_n.sum()) for e in range(n_envs)}
-    mu_pool = float((tr_ps.mu_hat * tr_ps.svc_n).sum() / tr_ps.svc_n.sum())
 
     # ---------- Track A: pooled stage (method-split; cannot decompose by env) ----------
     Xa = X_all[:, IVIS]
@@ -346,7 +340,6 @@ def main():
     Xtr_p, ytr_p = Xa[tr_all], y_all[tr_all]
     Xva_p, yva_p = Xa[va_all], y_all[va_all]
 
-    pl_map = {}                             # empty on Track B (joined at merge)
     if not ENV_SPEC:
         if POOLED_ONLY and all(name in POOLED_SKIP for name in FITTED):
             raise SystemExit("--pooled-only with no pooled-capable method "
@@ -375,36 +368,35 @@ def main():
                    for te_m in (env_masks(e)[2],)]
         pooled_losses = pd.DataFrame(rows_pl)
         pooled_losses.to_csv(_out("pooled_losses", "csv"), index=False)
-        pl_map = {(int(r.env), str(r.method)): float(r.L_pooled)
-                  for r in pooled_losses.itertuples()}
         if POOLED_ONLY:
             print(f"pooled stage done ({time.perf_counter()-t0:.0f}s) -> "
                   f"{_out('pooled_losses', 'csv')}")
             return
 
-    # ---------- closed-form heuristic predictions (needed by the env stage) ----------
+    # ---------- closed-form heuristic predictions (app-visible scope) ----------
     pred = {}
-    hist_scen = np.zeros(len(df)); hist_pool = np.zeros(len(df))
+    hist_scen = np.zeros(len(df))
     for e in range(n_envs):
         tr, _, _ = env_masks(e)
         hist_scen[env_of == e] = y_all[tr].mean()
-    hist_pool[:] = y_all[path_of < N_TRAIN].mean()
     pred["HistoryMean"] = hist_scen
-    pred["QLEN"] = (df.n_open_app.to_numpy() + 1.0) / np.array([mu_e[e] for e in env_of])
-    pred["LES"] = df.les.to_numpy() + (1.0 / np.array([mu_e[e] for e in env_of]) - 1.0)
-    pred["HOL"] = df.hol.to_numpy() + (1.0 / np.array([mu_e[e] for e in env_of]) - 1.0)
+    mu_e_arr = np.array([mu_e[e] for e in env_of])
+    pred["QLEN"] = (df.n_open_app.to_numpy() + 1.0) / mu_e_arr
+    pred["LES"] = df.les.to_numpy() + (1.0 / mu_e_arr - 1.0)
+    pred["HOL"] = df.hol.to_numpy() + (1.0 / mu_e_arr - 1.0)
     pred["RCS"] = df.rcs.to_numpy()
-    pool_cols = {"HistoryMean": hist_pool, "QLEN": (df.n_open_app.to_numpy() + 1.0) / mu_pool,
-                 "LES": df.les.to_numpy() + (1.0 / mu_pool - 1.0),
-                 "HOL": df.hol.to_numpy() + (1.0 / mu_pool - 1.0), "RCS": df.rcs.to_numpy()}
+    # QLEN's full-state arm (the paper's queueing benchmark): the same formula
+    # on n_open_all - computed natively so the experiment record carries
+    # L_full for QLEN; other heuristics have no full-state counterpart
+    qlen_full = (df.n_open_all.to_numpy() + 1.0) / mu_e_arr
     print(f"heuristics done ({time.perf_counter()-t0:.0f}s)", flush=True)
 
     # ---------- Track B: scenario-specific fits + gather ----------
     if ENV_SPEC:
         ENVS = parse_envs(ENV_SPEC, n_envs)
         print(f"Track B fragment: {len(ENVS)} envs {ENVS[0]}..{ENVS[-1]} of {n_envs}; "
-              f"fitted rows carry L_pooled=NaN — merge_fragments.py joins Track A",
-              flush=True)
+              "records carry L_app/L_full only — merge_fragments.py (stage 3) "
+              "computes every gap", flush=True)
         if SELECTED is not None:
             print("note: --methods restricts this fragment — the merge coverage "
                   "gate expects ALL methods per env", flush=True)
@@ -441,9 +433,8 @@ def main():
         P = env_params(e)
         for name in HEURISTICS:
             rec[f"L_app_{name}"] = float(np.mean((pred[name][te] - yte) ** 2))
-            lp = float(np.mean((pool_cols[name][te] - yte) ** 2))
-            rec[f"L_pooled_{name}"] = lp                 # closed-form pooled scope
-            rec[f"envgap_{name}"] = lp - rec[f"L_app_{name}"]
+            rec[f"L_full_{name}"] = (float(np.mean((qlen_full[te] - yte) ** 2))
+                                     if name == "QLEN" else np.nan)
         for name in FITTED:
             Xc = X_all[:, IVIS]
             m_app = fit_method(name, Xc[tr], ytr, Xc[va], yva, params=P)
@@ -451,65 +442,34 @@ def main():
             Xf = X_all[:, IFULL]
             m_full = fit_method(name, Xf[tr], ytr, Xf[va], yva, params=P)
             rec[f"L_full_{name}"] = mse(m_full, Xf[te], yte)
-            rec[f"L_pooled_{name}"] = pl_map.get((e, name), np.nan)
         rows.append(rec)
         if (i + 1) % 5 == 0:
             print(f"  {i+1}/{len(ENVS)} envs ({time.perf_counter()-t0:.0f}s)", flush=True)
 
     g = pd.DataFrame(rows)
     fitted_rows = []
-    for _, r in g.iterrows():
-        for name in FITTED:
-            fitted_rows.append(dict(
-                env=int(r.env), rho=r.rho, p_app=r.p_app, policy=r.policy, method=name,
-                L_app=r[f"L_app_{name}"], L_full=r[f"L_full_{name}"],
-                L_pooled=r[f"L_pooled_{name}"], L_histmean=r["L_app_HistoryMean"],
-                visibility=r[f"L_app_{name}"] - r[f"L_full_{name}"],
-                model=r[f"L_app_{name}"] - r["L_app_HistoryMean"],
-                envgap=r[f"L_pooled_{name}"] - r[f"L_app_{name}"]))
-    for name in HEURISTICS:
-        for _, r in g.iterrows():
-            fitted_rows.append(dict(
-                env=int(r.env), rho=r.rho, p_app=r.p_app, policy=r.policy, method=name,
-                L_app=r[f"L_app_{name}"], L_full=np.nan,
-                L_pooled=r[f"L_pooled_{name}"],
-                L_histmean=r["L_app_HistoryMean"],
-                visibility=np.nan, model=r[f"L_app_{name}"] - r["L_app_HistoryMean"],
-                envgap=r[f"envgap_{name}"]))
+    for methods in (FITTED, HEURISTICS):
+        for name in methods:
+            for _, r in g.iterrows():
+                fitted_rows.append(dict(
+                    env=int(r.env), rho=r.rho, p_app=r.p_app, policy=r.policy,
+                    method=name,
+                    L_app=r[f"L_app_{name}"], L_full=r[f"L_full_{name}"]))
     long = pd.DataFrame(fitted_rows)
     long.to_csv(_out("gaps_full", "csv"), index=False)
 
     if TAG:
         for s, ms in sorted(src_b.items()):
             print(f"env params [{s}]: {', '.join(sorted(ms))}")
-        print(f"fragment done ({time.perf_counter()-t0:.0f}s): {len(long)} rows, "
-              f"{len(ENVS)} envs -> {_out('gaps_full', 'csv')} "
-              "(method_ranking/summary are computed by merge_fragments.py)")
+        print(f"fragment done ({time.perf_counter()-t0:.0f}s): {len(long)} records, "
+              f"{len(ENVS)} envs -> {_out('gaps_full', 'csv')} (experiment records: "
+              "stage-3 merge_fragments.py computes every gap)")
         return
 
-    # ---------- canonical-only outputs (full mode) ----------
-    rank = long.pivot_table(index=["env", "rho", "p_app", "policy"],
-                            columns="method", values="L_app")
-    rank.to_csv(_out("method_ranking", "csv"))
-    summary = build_summary(long, mu_pool, n_envs, n_paths, N_TRAIN, N_VAL)
-    _out("summary_full", "json").write_text(json.dumps(summary, indent=2))
-
-    print("\n--- sanity ---")
-    print(f"mu_hat pooled: {mu_pool:.3f} (true 1.0)")
-    best = long[long.method.isin(FITTED)].groupby("method")["L_app"].median()
-    print("median test MSE by fitted class:\n", best.round(2).to_string())
-    print("median model gap by method:\n", summary["model_median_by_method"])
-    print("env gap mean/median/pos by method:")
-    for m in FITTED:
-        if m in POOLED_SKIP:
-            print(f"  {m:12s} pooled scope skipped (scenario-only)")
-            continue
-        pos = summary['env_pos_count'][m]
-        tot = int(long[long.method == m]["envgap"].notna().sum())
-        print(f"  {m:12s} mean {summary['env_mean_by_method'][m]:8.1f}  "
-              f"median {summary['env_median_by_method'][m]:7.1f}  "
-              f"pos {pos}/{tot}")
-    print(f"total {time.perf_counter()-t0:.0f}s")
+    print(f"records done ({time.perf_counter()-t0:.0f}s) -> "
+          f"{_out('gaps_full', 'csv')}, {_out('pooled_losses', 'csv')}; "
+          "run merge_fragments.py (stage 3) for every gap, method_ranking.csv "
+          "and summary_full.json")
 
 
 if __name__ == "__main__":

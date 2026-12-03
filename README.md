@@ -15,63 +15,78 @@ the environment design and `docs/deck/` for the presentation deck (v32, shipped 
 
 ## Repo layout
 
+Three pipeline stages, one entry point each (docs/WORK_SPLIT.md):
+**stage 1 实验环境准备** (`run_full.py`) → **stage 2 跑实验** (`validate.py`
+cv → best_params, then `analyze_full.py` fit → loss records, two independent
+tracks) → **stage 3 gap 计算** (`merge_fragments.py`: every gap, once).
+
 ```
 sim.py                  DES: dual Poisson streams, one non-preemptive Exp(1/mu) kitchen,
                         FCFS or window-capped priority; snapshot features at each app
                         order's arrival; asserts the spec's never-stall property
-run_pilot.py            Pilot grid runner (72 env x 12 paths)          -> results/
-run_full.py             Final-design grid runner (72 env x 30 paths)   -> results_full/
-analyze.py              Pilot analysis (HistoryMean / Ridge / HistGB)  -> results/ + figs/
-analyze_full.py         Full analysis (15 methods: 5 heuristics + 10 fitted,
-                        scoped + pooled; fragment modes --pooled-only/--envs)
-                        -> results_full/ + figs_full/
+run_full.py             Stage 1. Grid runner with --scale presets: full (default,
+                        72 env x 30 paths -> results_full/), pilot (12 paths ->
+                        results/, deck's initial-results page), smoke (1 regime x
+                        8 policies x 4 paths -> results_smoke/, pipeline check).
+                        Seed = 10_000*env+path — bit-identical across machines
+analyze.py              Pilot/deck analysis (HistoryMean / Ridge / HistGB) ->
+                        results/ + figs/  (deck-era tooling, superseded for the
+                        report by the stage-2/3 pipeline)
+validate.py             Stage 2 (cv). Two-track GroupKFold validation ->
+                        <res>/validation/: --pooled-only (Track A: one CV per
+                        method on pooled rows -> best_params_pooled) and
+                        --envs (Track B: per-environment CV -> best_params_env)
+                        — every experiment env runs cv -> best_params -> fit ->
+                        loss. Ridge/LASSO alpha IS their hyperparameter
+                        (fold-MSE selection on train rows, written to
+                        best_params); overfit tables & learning curves
+                        evaluate the CV-selected params; per-runner
+                        --methods/--tag fragments
+analyze_full.py         Stage 2 (fit -> loss). 15 methods (5 heuristics + 10
+                        fitted, scoped + pooled); two INDEPENDENT compute
+                        tracks: --pooled-only/--methods (Track A) and --envs
+                        (Track B, no Track A dependency); --params consumes
+                        validate.py's best_params files (comma-separated,
+                        auto-detected pooled-flat vs per-env-nested) so
+                        training uses the searched configs. Writes
+                        EXPERIMENT RECORDS only: (env, method, L_app, L_full)
+                        — QLEN's full-state arm is computed natively; gaps are
+                        never written here
+merge_fragments.py      Stage 3 (gap 计算). Assembles the experiment records and
+                        computes every cross-record quantity exactly once:
+                        joins L_pooled (fitted from Track A records; heuristics
+                        as closed forms from the parquet), visibility,
+                        model, envgap, and the policy dL = L(scope, policy) −
+                        L(scope, FCFS) with the n-weighted ops pairing
+                        (dT_app/dT_dine, reject rate) and per-regime best
+                        policy -> policy_eval/; plus method_ranking.csv,
+                        summary_full.json (recomputed via
+                        analyze_full.build_summary, never assembled from
+                        fragment stats) and validation/best_params
+                        deep-merge. HARD gates: 72x15 record coverage,
+                        72x14 pooled coverage, best_params conflicts abort the
+                        merge (a forgotten --with extra can no longer poison
+                        results). (Absorbed the former analyze_policy.py and
+                        add_qlen_fullstate.py — both deleted.)
 make_figs_full.py       Full-run figures
 make_figs_pages.py      4 results-page charts (7.35x4.6, SymLogNorm heatmaps)
-add_qlen_fullstate.py   QLEN full-state counterpart rows -> gaps_full.qlen.csv fragment
-validate.py             Two-track GroupKFold validation -> <res>/validation/:
-                        --pooled-only (Track A: one CV per method on pooled
-                        rows -> best_params_pooled) and --envs (Track B:
-                        per-environment CV -> best_params_env) — every
-                        experiment env runs cv -> best_params -> fit -> loss.
-                        Ridge/LASSO alpha IS their hyperparameter (fold-MSE
-                        selection on train rows, written to best_params);
-                        overfit tables & learning curves evaluate the
-                        CV-selected params; per-runner --methods/--tag
-                        fragments
-analyze_full.py         Full analysis (15 methods: 5 heuristics + 10 fitted,
-                        scoped + pooled); two INDEPENDENT compute tracks:
-                        --pooled-only/--methods (Track A) and --envs (Track B,
-                        no Track A dependency — L_pooled is NaN until merge);
-                        --params consumes validate.py's best_params files
-                        (comma-separated, auto-detected pooled-flat vs
-                        per-env-nested) so training uses the searched configs
-analyze_policy.py       Policy evaluation: dL = L_scenario - L_FCFS per regime,
-                        n-weighted ops pairing (dT_app/dT_dine, reject rate),
-                        best policy per regime -> <res>/policy_eval/ (+ its figs/)
-merge_fragments.py      Assembles per-runner fragments into the canonical
-                        gaps_full.csv / pooled_losses.csv / method_ranking.csv /
-                        summary_full.json (recomputed via analyze_full.build_summary,
-                        never assembled from fragment stats) + validation/
-                        best_params deep-merge; HARD gates: 72x15 gaps coverage,
-                        72x9 pooled coverage, best_params conflicts abort the
-                        merge (a forgotten --with extra can no longer poison
-                        results)
 deck_scripts/           Deck-refresh scripts: the python-pptx provenance chain behind
                         every generated deck page (single-machine tooling, see
                         deck_scripts/README.md — experiment code never imports it)
 docs/                   Paper PDF, presentation deck (final v32), simulation spec,
                         WORK_SPLIT.md (experiment matrix, 6+1-person split)
 results/                Pilot outputs: path_stats.csv, gaps.csv, summary.json
-results_full/           Full outputs: path_stats.csv, gaps_full.csv, method_ranking.csv,
-                        summary_full.json
+results_full/           Full outputs: paths' records (gaps_full.csv),
+                        pooled_losses.csv, method_ranking.csv, summary_full.json,
+                        policy_eval/
 figs/, figs_full/       Analysis figures (SVG/PNG; figs_full regenerates with v2)
 figs_pages/             Deck-embedded result charts — provenance for shipped deck v32,
                         regenerated from v2 results at the deck refresh
 ```
 
 Raw per-order trajectories (`results*/paths.parquet`, ≈80 MB pilot / ≈200 MB full)
-are **not tracked** — regenerate them with the runners above (~10 s sim for either
-grid, plus fit time for the analysis stage). Everything derived from them
+are **not tracked** — regenerate them with `run_full.py --scale ...` (~15 s,
+plus fit time for the analysis stage). Everything derived from them
 (gaps, stats, summaries, figures) **is** tracked, so collaborators can read all results
 without running anything.
 
@@ -86,7 +101,7 @@ regenerate with the runners before any analysis.
    reject arrivals while app queue ≥ b; platform circuit-breaker), `dine_protect`
    (serve dine-in first while its queue ≥ k, else FCFS). Window counters are gated
    to the capped family; `n_rejected_app` recorded in `path_stats.csv`.
-   `run_pilot.py` / `run_full.py` grids carry 8 policies: FCFS, app/dine-cap7|3,
+   All `run_full.py --scale` grids carry 8 policies: FCFS, app/dine-cap7|3,
    prop-quota, app-thresh5, dine-protect3.
 2. **Models — 15 methods**: fitted classes = OLS / Ridge / LASSO / XGBoost / EBM /
    RandomForest / ANN (scaled MLP) / HGB / kNN (scenario-only — pooled pairwise
@@ -108,12 +123,15 @@ regenerate with the runners before any analysis.
    inside cross-validation) and the n_estimators grid carries the length choice.
    CV folds run inner n_jobs=1 (under the search's n_jobs) so results are
    deterministic — no multi-threaded floating-point tie flips.
-4. **Policy evaluation** (`analyze_policy.py`): ΔL = L_scenario − L_FCFS per
-   regime and scope, n-weighted operational pairing (dT_app / dT_dine vs the FCFS
-   cell, app rejection rate), best policy per regime with ops columns alongside
-   → `<res>/policy_eval/`. Criterion weighting (prediction only vs
-   +operations) is a kickoff decision — WORK_SPLIT.md.
-5. **Smoke mode**: `uv run python run_full.py --smoke` → `results_smoke/`
+4. **Policy evaluation** (stage 3, inside `merge_fragments.py`): ΔL =
+   L_scenario − L_FCFS per regime and scope, n-weighted operational pairing
+   (dT_app / dT_dine vs the FCFS cell, app rejection rate), best policy per
+   regime with ops columns alongside → `<res>/policy_eval/`. The FCFS baseline
+   cell of a regime may live in any runner's env block, so the 4th gap can only
+   be computed on the fully merged table — hence it lives in stage 3 with the
+   other gaps. Criterion weighting (prediction only vs +operations) is a
+   kickoff decision — WORK_SPLIT.md.
+5. **Smoke scale**: `uv run python run_full.py --scale smoke` → `results_smoke/`
    (1×1×8 policies × 4 paths, seconds) — end-to-end pipeline check, never a
    source of report numbers; `analyze_full.py results_smoke --n-train 2 --n-val 1`
    etc. take a results dir + split overrides.
@@ -126,11 +144,11 @@ regenerate with the runners before any analysis.
    Track B: `validate.py --envs 0-11 --tag r1` (per-env CV) then
    `analyze_full.py --envs 0-11 --tag r1
    --params results_full/validation/best_params_env.r1.json` →
-   `gaps_full.r1.csv` (fitted L_pooled=NaN by design). After all runners'
-   PRs, `merge_fragments.py` joins pooled into gaps, computes envgap,
-   recomputes summary_full.json via `build_summary`, deep-merges best_params,
-   and enforces coverage/conflict gates; `analyze_policy.py` then computes the
-   4th gap (policy ΔL = L_scenario − L_FCFS). **Split-path equivalence
+   `gaps_full.r1.csv` records (L_app / L_full only). After all runners'
+   PRs, stage 3 `merge_fragments.py` joins pooled into records and computes
+   every gap (visibility / model / envgap / policy ΔL + ops pairing +
+   best policy), recomputes summary_full.json via `build_summary`, deep-merges
+   best_params, and enforces coverage/conflict gates. **Split-path equivalence
    verified**: 6-runner fragments + merge reproduce the single-machine run
    (best_params bit-identical; all losses < 1e-12).
 
@@ -140,24 +158,24 @@ Requires [uv](https://docs.astral.sh/uv/) (Python ≥ 3.12) — `uv run` resolve
 environment from `pyproject.toml` automatically.
 
 ```bash
-# Pilot (reduced scale; sim ~10 s, fits ~2 min)
-uv run python run_pilot.py
-uv run python analyze.py
-
-# Full run (final design; sim ~15 s — or the fragment protocol in docs/WORK_SPLIT.md)
-uv run python run_full.py
-# validation: two-track GroupKFold search -> best_params_{pooled,env}.json
-uv run --with xgboost --with interpret --with lightgbm python validate.py
-# training consumes the searched hyperparams (comma-separated, auto-detected)
-uv run --with xgboost --with interpret --with lightgbm python analyze_full.py \
-    --params results_full/validation/best_params_pooled.json,results_full/validation/best_params_env.json
+# ---- stage 1 实验环境准备 (pick a scale) ----
+uv run python run_full.py --scale full     # 72 env x 30 paths -> results_full/ (~15 s)
+uv run python run_full.py --scale pilot    # 72 env x 12 paths -> results/ (deck page)
+uv run python run_full.py --scale smoke    # pipeline check -> results_smoke/ (seconds)
 # (PyPI direct was slow — use UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple)
 
-uv run python add_qlen_fullstate.py        # QLEN full-state fragment -> merge_fragments.py
-uv run python merge_fragments.py           # fold fragments (incl. qlen) into the canonical files
-uv run python analyze_policy.py            # 4th gap: policy dL vs FCFS
+# ---- stage 2 跑实验 (single machine = both tracks, no --tag) ----
+# validation: two-track GroupKFold search -> best_params_{pooled,env}.json
+uv run --with xgboost --with interpret --with lightgbm python validate.py
+# fit -> loss records; training consumes the searched hyperparams (auto-detected)
+uv run --with xgboost --with interpret --with lightgbm python analyze_full.py \
+    --params results_full/validation/best_params_pooled.json,results_full/validation/best_params_env.json
+
+# ---- stage 3 gap 计算 (every gap, once + policy eval + gates) ----
+uv run python merge_fragments.py
 uv run python make_figs_full.py
 uv run python make_figs_pages.py
+# pilot scale for the deck page: run_full.py --scale pilot && uv run python analyze.py
 ```
 
 ## Deck-refresh scripts (single-machine tooling)
@@ -173,7 +191,7 @@ were produced. The deck shipped for the group lives at `docs/deck/` (currently v
 Hand-edits made in PowerPoint are part of the chain: never rebuild from an older
 version.
 
-## Full run — v1 record (superseded; v2 = the 7-person matrix run in docs/WORK_SPLIT.md)
+## Full run — v1 record (superseded; v2 = the 6+1-person matrix run in docs/WORK_SPLIT.md)
 
 The v1 full-design outputs (45 envs, 5 policies, old schema) were
 **purged on 2026-11-30** — every number below is a historical record of that era,

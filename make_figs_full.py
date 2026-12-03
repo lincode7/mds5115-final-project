@@ -45,16 +45,14 @@ plt.close(fig)
 
 # Fig C: model gap (fitted - History Mean), stacked: XGBoost gain + Ridge extra
 cm = long.pivot_table(index=["rho", "p_app"], columns="method",
-                      values=["L_app", "L_histmean"], aggfunc="mean")
+                      values="model", aggfunc="mean")
 fig, ax = plt.subplots(figsize=(3.95, 3.44), dpi=200)
 for k, p in enumerate(P_APP):
-    gx = np.array([-cm.loc[(r, p), ("L_app", "XGBoost")]
-                   + cm.loc[(r, p), ("L_histmean", "XGBoost")] for r in RHO])
-    gr = np.array([-cm.loc[(r, p), ("L_app", "Ridge")]
-                   + cm.loc[(r, p), ("L_histmean", "Ridge")] for r in RHO])
-    ax.bar(xs + (k - 1) * w, -gx, w, color=LIGHT, edgecolor="#FFFFFF", linewidth=0.6,
+    mx = np.array([cm.loc[(r, p), "XGBoost"] for r in RHO])
+    mr = np.array([cm.loc[(r, p), "Ridge"] for r in RHO])
+    ax.bar(xs + (k - 1) * w, mx, w, color=LIGHT, edgecolor="#FFFFFF", linewidth=0.6,
            label="boosted (XGBoost)" if k == 0 else None)
-    ax.bar(xs + (k - 1) * w, -(gr - gx), w, bottom=-gx, color=PURPLE,
+    ax.bar(xs + (k - 1) * w, mr - mx, w, bottom=mx, color=PURPLE,
            edgecolor="#FFFFFF", linewidth=0.6,
            label="linear (Ridge), extra" if k == 0 else None)
 ax.axhline(0, color=GREY, lw=0.8)
