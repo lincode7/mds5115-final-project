@@ -1,0 +1,10 @@
+{
+  "ANN": {
+    "mlpregressor__learning_rate_init": 0.001,
+    "mlpregressor__hidden_layer_sizes": [
+      64,
+      32
+    ],
+    "mlpregressor__alpha": 1e-05
+  }
+}
