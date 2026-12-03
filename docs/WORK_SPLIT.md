@@ -53,7 +53,7 @@
   uv run python merge_fragments.py
       # 连接 L_pooled + 计算 visibility/model/envgap/policy ΔL + 运营配对 + best policy
       # + method_ranking.csv + summary_full.json（从合并表精确重算）
-      # + 硬门禁：72×15 记录全覆盖、72×14 pooled 全覆盖、best_params 零冲突
+      # + 硬门禁：72×15 记录全覆盖、72×14 pooled 全覆盖、best_params 零冲突且全部可调参模型 CV 参数齐备（analyze_full 训练前同样硬拦截缺参，除 OLS 外不允许回退默认参数）
   uv run python make_figs_full.py && uv run python make_figs_pages.py   # 图表
 ```
 

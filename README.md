@@ -64,8 +64,9 @@ merge_fragments.py      Stage 3 (gap 计算). Assembles the experiment records a
                         analyze_full.build_summary, never assembled from
                         fragment stats) and validation/best_params
                         deep-merge. HARD gates: 72x15 record coverage,
-                        72x14 pooled coverage, best_params conflicts abort the
-                        merge (a forgotten --with extra can no longer poison
+                        72x14 pooled coverage, best_params conflicts and missing
+                        tunable CV params abort the merge (a forgotten --with
+                        extra or missing CV entry can no longer poison
                         results). (Absorbed the former analyze_policy.py and
                         add_qlen_fullstate.py — both deleted.)
 make_figs_full.py       Full-run figures
@@ -116,11 +117,13 @@ regenerate with the runners before any analysis.
    cv -> best_params -> fit -> loss loop per experiment env. Ridge/LASSO alpha
    is selected by fold MSE on train rows and written into best_params;
    over/underfit tables + learning curves evaluate the CV-selected params →
-   `<res>/validation/`; both best_params files feed `analyze_full --params`
-   (Ridge/LASSO then fit directly at the CV alpha — the val-side alpha fallback
-   only fires without --params, e.g. smoke runs). XGBoost keeps val-side early
-   stopping at fit time; its SEARCH estimator drops early stopping (no eval_set
-   inside cross-validation) and the n_estimators grid carries the length choice.
+   `<res>/validation/`; both best_params files are REQUIRED by
+   `analyze_full --params` (every tunable method — all fitted methods except
+   OLS — must have a valid CV entry before any training starts; missing entries
+   or omitted `--params` abort immediately with no fallback to pooled params or
+   factory defaults). XGBoost keeps val-side early stopping at fit time; its
+   SEARCH estimator drops early stopping (no eval_set inside cross-validation)
+   and the n_estimators grid carries the length choice.
    CV folds run inner n_jobs=1 (under the search's n_jobs) so results are
    deterministic — no multi-threaded floating-point tie flips.
 4. **Policy evaluation** (stage 3, inside `merge_fragments.py`): ΔL =

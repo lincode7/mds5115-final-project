@@ -34,11 +34,14 @@ Two INDEPENDENT compute tracks - no intermediate sync point:
   full mode (no flags)
            pooled + all envs on one machine: same records, one machine.
 
-Hyperparameters come from validate.py's GroupKFold search via --params
-(comma-separated files; auto-detected as pooled-flat {"method": params} or
-per-env nested {"<env>": {method: params}}). Ridge/LASSO consume the CV-
-selected alpha directly; without --params they fall back to val-side alpha
-selection (smoke mode). XGBoost keeps val-side early stopping at fit time.
+Hyperparameters come from validate.py's GroupKFold search via --params —
+REQUIRED, comma-separated files auto-detected as pooled-flat {"method": params}
+and/or per-env nested {"<env>": {method: params}}. A pre-flight coverage gate
+aborts before ANY training unless every tunable method (everything except OLS)
+has a valid CV entry: Track A requires pooled params, Track B requires
+per-env params (no borrowing from pooled, no fallback to factory defaults).
+Ridge/LASSO consume the CV-selected alpha directly; XGBoost keeps val-side
+early stopping at fit time.
 
 Usage:
   python analyze_full.py [results_dir] [--n-train N] [--n-val N]
@@ -51,7 +54,6 @@ model / envgap / policy), method_ranking.csv and summary_full.json are
 stage-3 products of merge_fragments.py and are never written here.
 """
 import json, sys, time
-from collections import defaultdict
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -85,8 +87,6 @@ _METHODS = _arg_str("--methods")
 SELECTED = set(_METHODS.split(",")) if _METHODS else None
 POOLED_ONLY = "--pooled-only" in _ARGS
 ENV_SPEC = _arg_str("--envs")               # e.g. "0-11,36-47"
-RIDGE_ALPHAS = (0.03, 1.0, 30.0)            # fallback val-side selection (no --params)
-LASSO_ALPHAS = (1e-3, 1e-2, 1e-1, 1.0, 10.0)
 IVIS = list(range(len(VIS_FEATURES)))
 IFULL = list(range(len(FEATURES)))
 HEURISTICS = ("HistoryMean", "QLEN", "LES", "HOL", "RCS")
@@ -173,7 +173,45 @@ if SELECTED is not None:
 FITTED = list(FIT)
 FITTED_ALL = ("OLS", "Ridge", "LASSO", "XGBoost", "EBM", "RandomForest",
               "ANN", "HGB", "kNN", "LightGBM")   # design roster, env-independent
+UNTUNED = {"OLS"}                           # zero tunable hyperparameters
+TUNABLE_ALL = tuple(m for m in FITTED_ALL if m not in UNTUNED)
 POOLED_SKIP = {"kNN"}                       # scenario-only (pairwise distances)
+
+
+def has_cv_params(name, table):
+    """True iff `name` either needs no tuning (OLS) or has a non-empty CV
+    param dict in `table` (with non-null alpha for Ridge/LASSO)."""
+    if name in UNTUNED:
+        return True
+    p = (table or {}).get(name)
+    if not isinstance(p, dict) or not p:
+        return False
+    if name in ("Ridge", "LASSO"):
+        return p.get("alpha") is not None
+    return True
+
+
+def require_pooled_params(methods, params_flat):
+    """Fail fast if any pooled-capable tunable method lacks pooled CV params."""
+    missing = [m for m in methods
+               if m not in POOLED_SKIP and not has_cv_params(m, params_flat)]
+    if missing:
+        raise SystemExit(
+            f"missing pooled CV best_params for tunable methods {missing} — "
+            "run validate.py --pooled-only and pass --params "
+            "best_params_pooled[.<tag>].json (silent fallback to defaults is forbidden)")
+
+
+def require_env_params(envs, methods, params_nested):
+    """Fail fast if any (env, tunable method) cell lacks per-env CV params."""
+    missing = [(int(e), m) for e in envs for m in methods
+               if not has_cv_params(m, (params_nested or {}).get(str(e)))]
+    if missing:
+        raise SystemExit(
+            f"missing per-env CV best_params for {len(missing)} (env, method) "
+            f"cells, e.g. {missing[:10]} — run validate.py --envs ... and pass "
+            "--params best_params_env[.<tag>].json (silent fallback to pooled "
+            "or factory defaults is forbidden)")
 
 
 def load_params(spec):
@@ -224,34 +262,24 @@ def _out(stem, ext):
     return RES / (f"{stem}.{TAG}.{ext}" if TAG else f"{stem}.{ext}")
 
 
-def fit_linear(make, Xtr, ytr, Xva, yva):
-    """Fallback Ridge/LASSO alpha selection on val (used only when no
-    --params file carries the CV-selected alpha — e.g. smoke runs)."""
-    best, best_m = None, np.inf
-    for a in RIDGE_ALPHAS if make is ridge else LASSO_ALPHAS:
-        m = make(a).fit(Xtr, ytr)
-        mm = float(np.mean((m.predict(Xva) - yva) ** 2))
-        if mm < best_m:
-            best, best_m = m, mm
-    return best
-
-
 def fit_method(name, X, ytr, Xva, yva, params=None):
     """Single computation path for fitting any method on given columns X.
     params = {method: {param: value}} resolved by the caller (pooled flat or
     per-env nested entry); keys already carry pipeline prefixes where
-    applicable. Methods absent from params use factory defaults (Ridge/LASSO:
-    val-side alpha fallback). XGBoost early-stops on the val slice."""
-    p = (params or {}).get(name)
+    applicable. Every tunable method (everything except OLS) MUST supply valid
+    CV params — missing entries abort immediately instead of falling back to
+    defaults. XGBoost early-stops on the val slice."""
     if name == "OLS":
         return ols().fit(X, ytr)
+    if not has_cv_params(name, params):
+        raise SystemExit(
+            f"missing CV best_params for tunable method {name!r} — "
+            "run validate.py and pass --params (silent fallback is forbidden)")
+    p = params[name]
     if name in ("Ridge", "LASSO"):
-        if p and "alpha" in p:
-            return FIT[name](float(p["alpha"])).fit(X, ytr)
-        return fit_linear(FIT[name], X, ytr, Xva, yva)
+        return FIT[name](float(p["alpha"])).fit(X, ytr)
     est = FIT[name]()
-    if p:
-        est.set_params(**p)
+    est.set_params(**p)
     if name == "XGBoost":
         return est.fit(X, ytr, eval_set=[(Xva, yva)], verbose=False)
     return est.fit(X, ytr)
@@ -305,6 +333,12 @@ def build_summary(long, mu_pool, n_envs, n_paths, n_train, n_val):
 
 def main():
     t0 = time.perf_counter()
+    if _PARAMS_SPEC is None:
+        raise SystemExit(
+            "--params is required: stage 2 fits only with CV-selected params "
+            "(validate.py -> best_params_{pooled,env}[.<tag>].json, comma-"
+            "separated for both tracks). Training without them is exactly the "
+            "closed-loop violation the params coverage gate exists for.")
     if SELECTED is not None and not TAG:
         raise SystemExit("--methods fragment mode requires --tag "
                          "(canonical pooled_losses.csv would become a subset)")
@@ -334,6 +368,16 @@ def main():
     mu_e = {e: float((tr_ps[tr_ps.env == e].mu_hat * tr_ps[tr_ps.env == e].svc_n).sum()
                      / tr_ps[tr_ps.env == e].svc_n.sum()) for e in range(n_envs)}
 
+    # ---------- pre-flight CV params coverage gate (BEFORE any training) ----------
+    if not ENV_SPEC:
+        if POOLED_ONLY and all(name in POOLED_SKIP for name in FITTED):
+            raise SystemExit("--pooled-only with no pooled-capable method "
+                             "(kNN is scenario-only) — nothing to fit")
+        require_pooled_params(FITTED, PARAMS_FLAT)
+    ENVS = parse_envs(ENV_SPEC, n_envs) if ENV_SPEC else list(range(n_envs))
+    if not POOLED_ONLY:
+        require_env_params(ENVS, FITTED, PARAMS_NESTED)
+
     # ---------- Track A: pooled stage (method-split; cannot decompose by env) ----------
     Xa = X_all[:, IVIS]
     tr_all, va_all = path_of < N_TRAIN, (path_of >= N_TRAIN) & (path_of < N_TRAIN + N_VAL)
@@ -341,20 +385,9 @@ def main():
     Xva_p, yva_p = Xa[va_all], y_all[va_all]
 
     if not ENV_SPEC:
-        if POOLED_ONLY and all(name in POOLED_SKIP for name in FITTED):
-            raise SystemExit("--pooled-only with no pooled-capable method "
-                             "(kNN is scenario-only) — nothing to fit")
-        src = defaultdict(set)
-        for name in FITTED:
-            if name in POOLED_SKIP:
-                continue
-            if PARAMS_FLAT and name in PARAMS_FLAT:
-                src["pooled CV best_params"].add(name)
-            elif PARAMS_FLAT is not None or PARAMS_NESTED is not None:
-                src["factory defaults (absent in --params)"].add(name)
-        if src:
-            for s, ms in sorted(src.items()):
-                print(f"pooled params [{s}]: {', '.join(sorted(ms))}", flush=True)
+        pooled_tunable = [m for m in FITTED if m not in POOLED_SKIP and m not in UNTUNED]
+        if pooled_tunable:
+            print(f"pooled params [CV verified]: {', '.join(pooled_tunable)}", flush=True)
         pooled = {}
         for name in FITTED:
             if name in POOLED_SKIP:
@@ -393,36 +426,12 @@ def main():
 
     # ---------- Track B: scenario-specific fits + gather ----------
     if ENV_SPEC:
-        ENVS = parse_envs(ENV_SPEC, n_envs)
         print(f"Track B fragment: {len(ENVS)} envs {ENVS[0]}..{ENVS[-1]} of {n_envs}; "
               "records carry L_app/L_full only — merge_fragments.py (stage 3) "
               "computes every gap", flush=True)
         if SELECTED is not None:
             print("note: --methods restricts this fragment — the merge coverage "
                   "gate expects ALL methods per env", flush=True)
-    else:
-        ENVS = list(range(n_envs))
-
-    src_b = defaultdict(set)
-
-    def env_params(e):
-        """best_params for env e: per-env CV entry first, pooled flat table as
-        a noted fallback, factory defaults last (all sources reported)."""
-        p = {}
-        if PARAMS_NESTED:
-            for m, v in PARAMS_NESTED.get(str(e), {}).items():
-                p[m] = v
-                src_b["per-env CV best_params"].add(m)
-        if PARAMS_FLAT:
-            for m, v in PARAMS_FLAT.items():
-                if m not in p:
-                    p[m] = v
-                    src_b["pooled params (fallback)"].add(m)
-        if PARAMS_FLAT is not None or PARAMS_NESTED is not None:
-            for name in FITTED:
-                if name not in p:
-                    src_b["factory defaults (absent in --params)"].add(name)
-        return p
 
     rows = []
     for i, e in enumerate(ENVS):
@@ -430,7 +439,7 @@ def main():
         ytr, yva, yte = y_all[tr], y_all[va], y_all[te]
         rec = dict(env=e, rho=df["rho"][te].iloc[0], p_app=df["p_app"][te].iloc[0],
                    policy=df["policy"][te].iloc[0], n_test=int(te.sum()))
-        P = env_params(e)
+        P = (PARAMS_NESTED or {}).get(str(e), {})
         for name in HEURISTICS:
             rec[f"L_app_{name}"] = float(np.mean((pred[name][te] - yte) ** 2))
             rec[f"L_full_{name}"] = (float(np.mean((qlen_full[te] - yte) ** 2))
@@ -459,8 +468,9 @@ def main():
     long.to_csv(_out("gaps_full", "csv"), index=False)
 
     if TAG:
-        for s, ms in sorted(src_b.items()):
-            print(f"env params [{s}]: {', '.join(sorted(ms))}")
+        env_tunable = [m for m in FITTED if m not in UNTUNED]
+        if env_tunable:
+            print(f"env params [per-env CV verified]: {', '.join(env_tunable)}")
         print(f"fragment done ({time.perf_counter()-t0:.0f}s): {len(long)} records, "
               f"{len(ENVS)} envs -> {_out('gaps_full', 'csv')} (experiment records: "
               "stage-3 merge_fragments.py computes every gap)")

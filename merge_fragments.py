@@ -40,6 +40,9 @@ Hard gates — the single place cross-track consistency is enforced:
      analyze_full.build_summary — never assembled from per-fragment stats.
   4. best_params files are deep-merged per method (pooled) / per env+method
      (env); conflicting values for the same cell abort the merge.
+  5. CV params coverage: canonical best_params_pooled.json and
+     best_params_env.json must exist and cover every tunable method (all
+     fitted methods except OLS) across every env — missing entries abort.
 
 Usage: python merge_fragments.py [results_dir] [--n-train N] [--n-val N]
 Outputs <results>/gaps_full.csv (records + every gap), pooled_losses.csv,
@@ -57,7 +60,8 @@ from matplotlib.colors import TwoSlopeNorm
 
 sys.path.insert(0, str(Path(__file__).parent))
 from analyze_full import (FITTED_ALL, HEURISTICS, N_TRAIN, N_VAL, POOLED_SKIP, RES,
-                          build_summary, schema_guard)
+                          build_summary, require_env_params, require_pooled_params,
+                          schema_guard)
 
 # every method with a pooled-scope loss: all heuristics (closed form) + fitted
 # except scenario-only kNN
@@ -274,6 +278,34 @@ def main():
     tr_ps = ps[ps.path < N_TRAIN]
     mu_pool = float((tr_ps.mu_hat * tr_ps.svc_n).sum() / tr_ps.svc_n.sum())
 
+    # ---------- validation tables + best_params deep-merge ----------
+    for fam in ("cv_table_pooled", "cv_table_env", "reg_paths_pooled",
+                "reg_paths_env", "overfit_pooled", "overfit_env",
+                "learning_curves"):
+        vfs = sorted((RES / "validation").glob(f"{fam}.*.csv"))
+        if vfs:
+            v = pd.concat((pd.read_csv(f) for f in vfs), ignore_index=True).drop_duplicates()
+            v.to_csv(RES / "validation" / f"{fam}.csv", index=False)
+            did.append(f"validation/{fam}.csv: {len(v)} rows from {len(vfs)} fragments")
+
+    bp_pooled, jfrags_p = _deep_merge_flat("validation/best_params_pooled.*.json")
+    bp_pooled_path = RES / "validation" / "best_params_pooled.json"
+    if jfrags_p:
+        bp_pooled_path.write_text(json.dumps(bp_pooled, indent=2))
+        did.append(f"validation/best_params_pooled.json: {len(bp_pooled)} methods "
+                   f"from {len(jfrags_p)} fragments")
+    elif bp_pooled_path.exists():
+        bp_pooled = json.loads(bp_pooled_path.read_text())
+
+    bp_env, jfrags_e = _deep_merge_env("validation/best_params_env.*.json")
+    bp_env_path = RES / "validation" / "best_params_env.json"
+    if jfrags_e:
+        bp_env_path.write_text(json.dumps(bp_env, indent=2))
+        did.append(f"validation/best_params_env.json: {len(bp_env)} envs "
+                   f"from {len(jfrags_e)} fragments")
+    elif bp_env_path.exists():
+        bp_env = json.loads(bp_env_path.read_text())
+
     # ---------- pooled records (Track A) ----------
     pl, pl_frags = _concat("pooled_losses.csv", "pooled_losses.*.csv",
                            ["env", "method"], POOLED_COLS)
@@ -329,6 +361,9 @@ def main():
                 f"pooled coverage gate FAILED: {len(pl_missing)} (env, method) "
                 f"cells missing from pooled_losses, e.g. {pl_missing[:10]} — "
                 "the owning runner's pooled fragment is missing or stale")
+        # gate 5: CV best_params coverage for every tunable method (pooled + per-env)
+        require_pooled_params(FITTED_ALL, bp_pooled or None)
+        require_env_params(range(n_envs), FITTED_ALL, bp_env or None)
 
         long.to_csv(RES / "gaps_full.csv", index=False)
         rank = long.pivot_table(index=["env", "rho", "p_app", "policy"],
@@ -359,29 +394,6 @@ def main():
         pe_out, pe_figs = _policy_eval(long, ps, mu_pool)
         did.append(f"policy_eval/: deltas_long, policy_ranking, ops_deltas, "
                    f"best_policy + figs -> {pe_out}, {pe_figs}")
-
-    # ---------- validation tables + best_params deep-merge ----------
-    for fam in ("cv_table_pooled", "cv_table_env", "reg_paths_pooled",
-                "reg_paths_env", "overfit_pooled", "overfit_env",
-                "learning_curves"):
-        vfs = sorted((RES / "validation").glob(f"{fam}.*.csv"))
-        if vfs:
-            v = pd.concat((pd.read_csv(f) for f in vfs), ignore_index=True).drop_duplicates()
-            v.to_csv(RES / "validation" / f"{fam}.csv", index=False)
-            did.append(f"validation/{fam}.csv: {len(v)} rows from {len(vfs)} fragments")
-
-    merged, jfrags = _deep_merge_flat("validation/best_params_pooled.*.json")
-    if jfrags:
-        (RES / "validation" / "best_params_pooled.json").write_text(
-            json.dumps(merged, indent=2))
-        did.append(f"validation/best_params_pooled.json: {len(merged)} methods "
-                   f"from {len(jfrags)} fragments")
-    merged, jfrags = _deep_merge_env("validation/best_params_env.*.json")
-    if jfrags:
-        (RES / "validation" / "best_params_env.json").write_text(
-            json.dumps(merged, indent=2))
-        did.append(f"validation/best_params_env.json: {len(merged)} envs "
-                   f"from {len(jfrags)} fragments")
 
     if not did:
         raise SystemExit(f"no pooled_losses.*.csv or gaps_full.*.csv records "
