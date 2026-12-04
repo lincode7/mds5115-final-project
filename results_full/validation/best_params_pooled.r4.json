@@ -1,0 +1,7 @@
+{
+  "EBM": {
+    "outer_bags": 8,
+    "max_bins": 256,
+    "learning_rate": 0.05
+  }
+}
