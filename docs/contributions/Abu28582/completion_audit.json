@@ -1,0 +1,26 @@
+{
+  "checked_at": "2026-12-04T16:03:24.303853+08:00",
+  "parameter_hashes_unchanged": true,
+  "pooled_ebm_records": 72,
+  "environment_records": 180,
+  "environments": [
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47
+  ],
+  "data_scope": "app and full-state for fitted methods; canonical heuristic arms",
+  "record_coverage_passed": true,
+  "diagnostic_review_items": 23,
+  "all_models_declared_free_of_overfitting": false,
+  "gaps_computed_locally": false,
+  "git_delivery_status": "Recorded separately in git_delivery.json"
+}
