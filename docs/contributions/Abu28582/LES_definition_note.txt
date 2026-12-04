@@ -1,0 +1,26 @@
+LES定义核对
+
+适用版本：lincode7/mds5115-final-project，a411bae87d6eda48596bd2ea3bee2eafc4925a93。
+
+原论文定义
+Kerner et al. (2025), Waiting Time Prediction with Invisible Customers，§2.3，期刊第1436页（PDF第4页），将LES描述为“predicting the waiting time of the last customer to enter service”。§3.3，期刊第1439页（PDF第7页）说明它使用最近一次记录的等待时间。
+
+因此，标准LES的历史量是最近一次观测到的开工顾客的排队等待 S_c − A_c。将它适配为本项目的总出餐时长启发式时，可以再加平均制作时长 1/μ_hat；这项适配不等于非FCFS环境下的理论最优预测。
+
+当前实现
+sim.py::snapshot 在当前有线上订单接受制作时，将 les 记录为 t − app_svc_start + 1；否则记录为0。这是当前可见在服订单的已制作时长，完成后会清零。
+analyze_full.py 中名为LES的启发式使用这个 les，再加 (1/μ_hat − 1)。因此，输出中的LES行指的是这项实现定义的服务年龄代理量。
+
+解释边界
+这个量可以作为当前版本的模型输入和启发式进行可复现实验，但不能把对应结果表述为原论文标准LES的复现表现。源代码中的“paper-consistent”注释本身不能消除这一定义差异。
+
+合稿建议
+沿用当前实验记录时，将该方法解释为“service-age proxy (implementation label: LES)”。若研究需要真正的标准LES对照，应统一实现、版本标记和合并规则后再处理相关基线。若保持现有ML特征数值不变、独立补充标准LES基线，可以先评估是否仅需重算该基线；不应直接混合不同定义的同名结果。
+
+English wording
+The feature labelled LES in this implementation is the visible in-service app order's elapsed cooking time plus one minute, with zero recorded when no app order is in service. This differs from the paper's last-recorded-wait LES predictor. Results carrying the LES label therefore refer to the repository's service-age proxy, rather than an exact replication of the paper's standard LES benchmark.
+
+Sources
+Original paper: docs/paper/Waiting_time_prediction_with_invisible_customers.pdf, §§2.3 and 3.3, journal pp.1436 and 1439.
+Implementation: https://github.com/lincode7/mds5115-final-project/blob/a411bae87d6eda48596bd2ea3bee2eafc4925a93/sim.py
+Evaluation: https://github.com/lincode7/mds5115-final-project/blob/a411bae87d6eda48596bd2ea3bee2eafc4925a93/analyze_full.py

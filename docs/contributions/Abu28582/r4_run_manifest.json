@@ -1,0 +1,72 @@
+{
+  "code_baseline_commit": "a411bae87d6eda48596bd2ea3bee2eafc4925a93",
+  "training_source": "Authenticated GitHub archive; Git delivery clone uses the same code baseline",
+  "schema": "v2-2026-11-30-les-fix",
+  "simulation_seed": "10000 * environment_index + path_index",
+  "simulation_paths": 2160,
+  "split_by_path": {
+    "train": [
+      0,
+      19
+    ],
+    "validation": [
+      20,
+      24
+    ],
+    "test": [
+      25,
+      29
+    ]
+  },
+  "python": "3.12.16 (main, Oct 26 2026, 14:10:56) [MSC v.1944 64 bit (AMD64)]",
+  "packages": {
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "scikit-learn": "1.9.1",
+    "scipy": "1.18.1",
+    "pyarrow": "26.0.1",
+    "matplotlib": "3.11.2",
+    "interpret": "0.7.8",
+    "interpret-core": "0.7.8",
+    "xgboost": "3.4.1",
+    "lightgbm": "4.7.0"
+  },
+  "resource_settings": {
+    "physical_logical_cpu_count": 16,
+    "parent_os_cpu_count_override": 3,
+    "simulation_workers": 3,
+    "cv_workers": 2,
+    "LOKY_MAX_CPU_COUNT": "3",
+    "OPENBLAS_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "note": "Separate processes call each original module's main(); statistical settings unchanged."
+  },
+  "pooled_ebm_records": 72,
+  "environment_records": 180,
+  "assigned_environments": [
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47
+  ],
+  "selected_parameters_frozen_before_formal_test": true,
+  "parameter_hashes_unchanged_after_evaluation": true,
+  "diagnostic_flags_at_proposed_ratio_threshold": 23,
+  "threshold_status": "Ratio 3 is a proposal in WORK_SPLIT, not an adopted acceptance rule",
+  "stage_3_gaps_and_ranking": "Not computed here; canonical merge_fragments.py owns those computations",
+  "limitations": [
+    "App features condition on access to cooking-start and ready events",
+    "Full-state features are an empirical privileged-current-state reference, not a theoretical optimum",
+    "LES labels refer to the repository service-age proxy, not the paper's standard last-recorded-wait LES",
+    "Large kNN resubstitution ratios require denominator-aware interpretation"
+  ]
+}

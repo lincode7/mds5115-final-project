@@ -1,0 +1,52 @@
+Reproduction of r4 records
+
+Code baseline: a411bae87d6eda48596bd2ea3bee2eafc4925a93
+Schema: v2-2026-11-30-les-fix
+Use a fresh working directory and the recorded dependency versions. Raw paths
+are regenerated locally and must not be committed.
+
+Use Python 3.12.16 and the included version files. On a fresh checkout of the
+code baseline, place the dependency reference files under this relative path:
+  docs/contributions/Abu28582/
+If the original package mirror refuses access, the official PyPI commands are:
+  uv venv .venv --python 3.12.16
+  uv pip install --python .venv/Scripts/python.exe --require-hashes -r docs/contributions/Abu28582/requirements.core-hashes.txt --index-url https://pypi.org/simple
+  uv pip install --python .venv/Scripts/python.exe --constraint docs/contributions/Abu28582/requirements.core-hashes.txt -r docs/contributions/Abu28582/requirements.runtime.txt --index-url https://pypi.org/simple
+
+The environment records interpret==0.7.8,
+xgboost==3.4.1 and lightgbm==4.7.0.
+The dependency preparation does not modify the canonical experiment source.
+
+PowerShell execution, from the repository root in that fresh working copy:
+  $taskPython = '.\.venv\Scripts\python.exe'
+  $env:LOKY_MAX_CPU_COUNT = '3'
+  $env:OPENBLAS_NUM_THREADS = '1'
+  $env:MKL_NUM_THREADS = '1'
+  $env:OMP_NUM_THREADS = '1'
+  $env:JOBLIB_TEMP_FOLDER = Join-Path (Split-Path -Parent (Get-Location)) 'joblib_tmp_r4'
+  New-Item -ItemType Directory -Path $env:JOBLIB_TEMP_FOLDER -Force | Out-Null
+
+  & $taskPython -u -c "import os; os.cpu_count=lambda:3; import run_full; run_full.main()" --scale full
+  & $taskPython -u -c "import os; os.cpu_count=lambda:3; import validate; validate.main()" --pooled-only --methods EBM --tag r4
+  foreach ($taskEnvId in 36..47) {
+    & $taskPython -u -c "import os; os.cpu_count=lambda:3; import validate; validate.main()" --envs $taskEnvId --tag "r4_e$taskEnvId"
+    if ($LASTEXITCODE -ne 0) { throw 'Validation failed; stop before evaluation.' }
+  }
+
+After checking and freezing every selected parameter file:
+  & $taskPython -u -c "import os; os.cpu_count=lambda:3; import analyze_full; analyze_full.main()" --pooled-only --methods EBM --tag r4 --params results_full/validation/best_params_pooled.r4.json
+  foreach ($taskEnvId in 36..47) {
+    & $taskPython -u -c "import os; os.cpu_count=lambda:3; import analyze_full; analyze_full.main()" --envs $taskEnvId --tag "r4_e$taskEnvId" --params "results_full/validation/best_params_env.r4_e$taskEnvId.json"
+    if ($LASTEXITCODE -ne 0) { throw 'Evaluation failed; preserve completed checkpoints.' }
+  }
+
+Every command is a separate process; the parent CPU-count limit selects three
+simulation workers and two CV workers. The actual CV run additionally set
+verbose=2 solely for progress logs. No candidate grid, seed, group assignment,
+fitting calculation or loss formula changed. Track B includes all fitted
+methods. Its individual fragments are accepted directly by the canonical
+stage-3 merger. Do not overwrite the audited records when reproducing them.
+
+Formal test results are for final evaluation. Do not use them to retune or
+select a favorable rerun. Stage-3 gaps, rankings and policy comparisons are
+generated only by merge_fragments.py once the full group matrix is available.

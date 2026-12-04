@@ -1,0 +1,215 @@
+{
+  "frozen_at": "2026-12-04T11:21:04.437216+08:00",
+  "parameter_files": {
+    "results_full/validation/best_params_pooled.r4.json": "e82904ef7d11fc4ff5c3166fc987b0bb0b148417af1990f54bfdf743c0885be0",
+    "results_full/validation/best_params_env.r4_e36.json": "5a20ecb65645e51a43be07b40398842d5255de60fbf70de79a6852fa58e95581",
+    "results_full/validation/best_params_env.r4_e37.json": "0b13bf9cc1a9f573a67591f38832116acadd1cce7cd2dcadb6229ffcbe2693a3",
+    "results_full/validation/best_params_env.r4_e38.json": "80bd2879beff07e997dba36994f5e6e4c329c62c11dffa382fdad8ff498a4c7d",
+    "results_full/validation/best_params_env.r4_e39.json": "8c2e0f11ed686c13d351ca7ae40d03b47fc7949d13f3fc7f1affe1cdfcdc9c57",
+    "results_full/validation/best_params_env.r4_e40.json": "e21cf44689aba9ce5f771e0a01f991572dc60d982285c8eed560c1e3644708e3",
+    "results_full/validation/best_params_env.r4_e41.json": "6dc5b9c46130998f09dfd5b0f46bf323e02a236ffc5ef2d01e121754d0d4beb1",
+    "results_full/validation/best_params_env.r4_e42.json": "45cbbee42dc5775df4e8566df08ab16135652e43bb93ab35b2ad00d02150b5a9",
+    "results_full/validation/best_params_env.r4_e43.json": "056a7c624958e05a3ae2bbe8cdd580ce341d6a4d8b6a9812f6a5a59f6d89e925",
+    "results_full/validation/best_params_env.r4_e44.json": "b9bb6dfb63d0cb3c76b9cdffca27c4e010b24fb0df1f97d6231b110f1e7629bc",
+    "results_full/validation/best_params_env.r4_e45.json": "9eae451e2e981af400a7cea6abdf00736d676789227cbf9d038c2cbc4aa120e5",
+    "results_full/validation/best_params_env.r4_e46.json": "6279a41711cf78a228b673d949da8ca8d880f33a5e935f6634739048e6123ff7",
+    "results_full/validation/best_params_env.r4_e47.json": "18e32e0b3cdc35b639a293c5c9dd84a96ccaae3d6fb95a3f21dc7964a0c231a5"
+  },
+  "scope": {
+    "pooled": [
+      "EBM"
+    ],
+    "environments": [
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47
+    ],
+    "fitted_methods_per_env": [
+      "OLS",
+      "Ridge",
+      "LASSO",
+      "XGBoost",
+      "EBM",
+      "RandomForest",
+      "ANN",
+      "HGB",
+      "kNN",
+      "LightGBM"
+    ]
+  },
+  "cv_and_diagnostic_coverage_verified": true,
+  "diagnostic_flags": [
+    {
+      "env": 36,
+      "method": "kNN",
+      "train_mse": 6.869124341039202e-12,
+      "val_mse": 5.419027619818147,
+      "ratio": 788896422713.2223
+    },
+    {
+      "env": 37,
+      "method": "HGB",
+      "train_mse": 22.92141663125616,
+      "val_mse": 84.49448285291591,
+      "ratio": 3.6862679219266634
+    },
+    {
+      "env": 37,
+      "method": "kNN",
+      "train_mse": 7.397026651662956e-11,
+      "val_mse": 65.1584917457531,
+      "ratio": 880874097311.851
+    },
+    {
+      "env": 37,
+      "method": "LightGBM",
+      "train_mse": 20.687172054310153,
+      "val_mse": 85.18904049329905,
+      "ratio": 4.117964517801262
+    },
+    {
+      "env": 38,
+      "method": "kNN",
+      "train_mse": 7.527966728921798e-12,
+      "val_mse": 7.680144449741306,
+      "ratio": 1020214983181.96
+    },
+    {
+      "env": 39,
+      "method": "kNN",
+      "train_mse": 7.718352755770652e-11,
+      "val_mse": 73.2332313554268,
+      "ratio": 948819439493.4039
+    },
+    {
+      "env": 40,
+      "method": "kNN",
+      "train_mse": 2.530447916707525e-12,
+      "val_mse": 17.4445226664978,
+      "ratio": 6893847745815.54
+    },
+    {
+      "env": 41,
+      "method": "HGB",
+      "train_mse": 4.117735020144187,
+      "val_mse": 18.815193114992,
+      "ratio": 4.569306432528328
+    },
+    {
+      "env": 41,
+      "method": "kNN",
+      "train_mse": 5.179213917434184e-12,
+      "val_mse": 22.33394053631337,
+      "ratio": 4312225927014.374
+    },
+    {
+      "env": 42,
+      "method": "kNN",
+      "train_mse": 2.0379509043498552e-11,
+      "val_mse": 12.604598559053528,
+      "ratio": 618493729763.0648
+    },
+    {
+      "env": 43,
+      "method": "XGBoost",
+      "train_mse": 8.714875296679757,
+      "val_mse": 92.0281698606252,
+      "ratio": 10.559895205349251
+    },
+    {
+      "env": 43,
+      "method": "EBM",
+      "train_mse": 10.735196432650717,
+      "val_mse": 79.72115317683314,
+      "ratio": 7.426147595619591
+    },
+    {
+      "env": 43,
+      "method": "RandomForest",
+      "train_mse": 8.494919028869196,
+      "val_mse": 79.23294202395415,
+      "ratio": 9.32709796934948
+    },
+    {
+      "env": 43,
+      "method": "HGB",
+      "train_mse": 7.95157201250566,
+      "val_mse": 112.67374066601825,
+      "ratio": 14.169995629645697
+    },
+    {
+      "env": 43,
+      "method": "kNN",
+      "train_mse": 3.693540009800825e-12,
+      "val_mse": 90.87472118504542,
+      "ratio": 24603692106734.715
+    },
+    {
+      "env": 43,
+      "method": "LightGBM",
+      "train_mse": 7.34111706992618,
+      "val_mse": 107.39954247582531,
+      "ratio": 14.629863745914257
+    },
+    {
+      "env": 44,
+      "method": "kNN",
+      "train_mse": 4.292177240277251e-12,
+      "val_mse": 13.6466306764084,
+      "ratio": 3179419188087.14
+    },
+    {
+      "env": 45,
+      "method": "XGBoost",
+      "train_mse": 7.452578679315379,
+      "val_mse": 25.387030745546127,
+      "ratio": 3.4064760451315723
+    },
+    {
+      "env": 45,
+      "method": "HGB",
+      "train_mse": 4.8050559727046505,
+      "val_mse": 20.30115950082776,
+      "ratio": 4.224957964308733
+    },
+    {
+      "env": 45,
+      "method": "kNN",
+      "train_mse": 2.8922876501912955e-12,
+      "val_mse": 21.262411334469068,
+      "ratio": 7351416562271.313
+    },
+    {
+      "env": 45,
+      "method": "LightGBM",
+      "train_mse": 5.417005144847472,
+      "val_mse": 17.151467217170467,
+      "ratio": 3.1662268649466836
+    },
+    {
+      "env": 46,
+      "method": "kNN",
+      "train_mse": 3.312828695806054e-12,
+      "val_mse": 4.231834153142475,
+      "ratio": 1277408082856.761
+    },
+    {
+      "env": 47,
+      "method": "kNN",
+      "train_mse": 1.7759589170306388e-11,
+      "val_mse": 9.113282798959654,
+      "ratio": 513147163009.65155
+    }
+  ],
+  "diagnostic_threshold_note": "Ratio 3 is only a proposed review threshold in WORK_SPLIT, not an adopted pass/fail rule.",
+  "formal_test_evaluation_before_freeze": false
+}

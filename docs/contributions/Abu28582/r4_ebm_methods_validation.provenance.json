@@ -1,0 +1,172 @@
+{
+  "source_commit_reference": "a411bae87d6eda48596bd2ea3bee2eafc4925a93",
+  "scope": {
+    "track_a": "pooled EBM",
+    "track_b_envs": [
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47
+    ]
+  },
+  "inputs": [
+    {
+      "path": "analyze_full.py",
+      "sha256": "90fe3cf93cdac81297f3c1b6245ff18e9c39e4ec62b29a615ae9cf5c52ea6bf8"
+    },
+    {
+      "path": "docs/WORK_SPLIT.md",
+      "sha256": "b291be172ea90210f793c1827df399bb1b95a820e20a435e663aeaed4490939b"
+    },
+    {
+      "path": "docs/paper/Waiting_time_prediction_with_invisible_customers.pdf",
+      "sha256": "fe14fe17809209ee6558772bd91db475ec694a171a88cd5c1e90d65cf6481e9b"
+    },
+    {
+      "path": "results_full/validation/best_params_env.r4_e36.json",
+      "sha256": "5a20ecb65645e51a43be07b40398842d5255de60fbf70de79a6852fa58e95581"
+    },
+    {
+      "path": "results_full/validation/best_params_env.r4_e37.json",
+      "sha256": "0b13bf9cc1a9f573a67591f38832116acadd1cce7cd2dcadb6229ffcbe2693a3"
+    },
+    {
+      "path": "results_full/validation/best_params_env.r4_e38.json",
+      "sha256": "80bd2879beff07e997dba36994f5e6e4c329c62c11dffa382fdad8ff498a4c7d"
+    },
+    {
+      "path": "results_full/validation/best_params_env.r4_e39.json",
+      "sha256": "8c2e0f11ed686c13d351ca7ae40d03b47fc7949d13f3fc7f1affe1cdfcdc9c57"
+    },
+    {
+      "path": "results_full/validation/best_params_env.r4_e40.json",
+      "sha256": "e21cf44689aba9ce5f771e0a01f991572dc60d982285c8eed560c1e3644708e3"
+    },
+    {
+      "path": "results_full/validation/best_params_env.r4_e41.json",
+      "sha256": "6dc5b9c46130998f09dfd5b0f46bf323e02a236ffc5ef2d01e121754d0d4beb1"
+    },
+    {
+      "path": "results_full/validation/best_params_env.r4_e42.json",
+      "sha256": "45cbbee42dc5775df4e8566df08ab16135652e43bb93ab35b2ad00d02150b5a9"
+    },
+    {
+      "path": "results_full/validation/best_params_env.r4_e43.json",
+      "sha256": "056a7c624958e05a3ae2bbe8cdd580ce341d6a4d8b6a9812f6a5a59f6d89e925"
+    },
+    {
+      "path": "results_full/validation/best_params_env.r4_e44.json",
+      "sha256": "b9bb6dfb63d0cb3c76b9cdffca27c4e010b24fb0df1f97d6231b110f1e7629bc"
+    },
+    {
+      "path": "results_full/validation/best_params_env.r4_e45.json",
+      "sha256": "9eae451e2e981af400a7cea6abdf00736d676789227cbf9d038c2cbc4aa120e5"
+    },
+    {
+      "path": "results_full/validation/best_params_env.r4_e46.json",
+      "sha256": "6279a41711cf78a228b673d949da8ca8d880f33a5e935f6634739048e6123ff7"
+    },
+    {
+      "path": "results_full/validation/best_params_env.r4_e47.json",
+      "sha256": "18e32e0b3cdc35b639a293c5c9dd84a96ccaae3d6fb95a3f21dc7964a0c231a5"
+    },
+    {
+      "path": "results_full/validation/best_params_pooled.r4.json",
+      "sha256": "e82904ef7d11fc4ff5c3166fc987b0bb0b148417af1990f54bfdf743c0885be0"
+    },
+    {
+      "path": "results_full/validation/cv_table_pooled.r4.csv",
+      "sha256": "d1d6ae00987f7666b14f10b8409da202a822cc80c0768919ebfb160792a2cdf7"
+    },
+    {
+      "path": "results_full/validation/figs.r4/figV2_learning_curves.r4.png",
+      "sha256": "f1e18dcc0ed212cb799d2e41a503abd17ebc62ce916f29d42a01803ebe29716f"
+    },
+    {
+      "path": "results_full/validation/learning_curves.r4.csv",
+      "sha256": "7b228d98270c4e9c56f7f5e88ce03f9ad119bde2f8872914488d220dfab80465"
+    },
+    {
+      "path": "results_full/validation/overfit_env.r4_e36.csv",
+      "sha256": "48d6096cc9f5fbcd7d5f10dba906d7eeb40088c3b3d207e9559214fcabdde9bb"
+    },
+    {
+      "path": "results_full/validation/overfit_env.r4_e37.csv",
+      "sha256": "66ab792206468ea19d80ceb4a005551a5a4464c93022892eee4d5f0534288d26"
+    },
+    {
+      "path": "results_full/validation/overfit_env.r4_e38.csv",
+      "sha256": "4af55fd112faf5955af44ce7bbf4eec3aa2f1a4c8ef3bc5ca8f3ea11c89828b7"
+    },
+    {
+      "path": "results_full/validation/overfit_env.r4_e39.csv",
+      "sha256": "f3af7dceedd9059c0d6337a2ee49bee500bc4f82faf7a2136338c35e00a62c08"
+    },
+    {
+      "path": "results_full/validation/overfit_env.r4_e40.csv",
+      "sha256": "cec9364e2da3394a57538f09a5064d8eb553d038f7f0a25b0543c95347667276"
+    },
+    {
+      "path": "results_full/validation/overfit_env.r4_e41.csv",
+      "sha256": "a1b30d3a727487d27a859691fefc74ff97e228fbdab787d52bda4bd53699469f"
+    },
+    {
+      "path": "results_full/validation/overfit_env.r4_e42.csv",
+      "sha256": "4e5ac7dafd77f5234dc31810660974d4c34521b5bb651183a2468daa14f20900"
+    },
+    {
+      "path": "results_full/validation/overfit_env.r4_e43.csv",
+      "sha256": "710459768762990afdaecce4ce974cbfb8acaa11ef957784b945e0eb0f7b61d8"
+    },
+    {
+      "path": "results_full/validation/overfit_env.r4_e44.csv",
+      "sha256": "618bbff924b4f84818ad4847af2295c0f583c27fb09484baf67e1d7aec29281d"
+    },
+    {
+      "path": "results_full/validation/overfit_env.r4_e45.csv",
+      "sha256": "1c192e6258f66e72c7332f27f5389578b43fe2d8a69ac0537deda0e4dcbdac5f"
+    },
+    {
+      "path": "results_full/validation/overfit_env.r4_e46.csv",
+      "sha256": "f5b3d70a3f5e96134d169bb997ebda3f31eca2dd685c70ddf63de3b4f8648122"
+    },
+    {
+      "path": "results_full/validation/overfit_env.r4_e47.csv",
+      "sha256": "c7394802517e44f837cefee2681fdf23839818f8f0e7ed94154894cb7e0febe4"
+    },
+    {
+      "path": "results_full/validation/overfit_pooled.r4.csv",
+      "sha256": "834a271f0fdc2db97aacd0a6969e3d42db33a355a57c0cb6b901278688a728ee"
+    },
+    {
+      "path": "sim.py",
+      "sha256": "28a71ffa1d23db0abd98003d004a364c466cb49d3566c0892aaea36b3d7606c1"
+    },
+    {
+      "path": "validate.py",
+      "sha256": "7f1ed28cd3efbcf0f7f1ceb382d64cd4209d48f604768ef6539c5175a851494b"
+    }
+  ],
+  "formal_test_loss_files_read": false,
+  "gaps_computed": false,
+  "cross_fragment_pooled_join_performed": false,
+  "method_ranking_performed": false,
+  "rendered_pages": 3,
+  "visual_review_required": false,
+  "renderer": "Microsoft Word native PDF export; Poppler page rasterization",
+  "visual_review_completed": true,
+  "visually_reviewed_pages": [
+    1,
+    2,
+    3
+  ],
+  "report_sha256": "c95c11ea620f28b08d73877d23aa714e662fa75b58a13c36721f04a5cf3344ec"
+}

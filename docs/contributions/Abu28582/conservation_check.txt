@@ -1,0 +1,4 @@
+FCFS rho=0.5: overall mean T = 2.02 vs theory 2.00  [OK]
+FCFS rho=0.9: overall mean T = 9.94 vs theory 10.00  [OK]
+FCFS rho=0.95: overall mean T = 19.38 vs theory 20.00  [OK]
+mu_hat mean over paths: 0.999 (true 1.0)
