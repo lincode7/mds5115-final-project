@@ -1,0 +1,160 @@
+{
+  "schema": "v2-2026-11-30-les-fix",
+  "python": "3.12.16",
+  "train_val_test": [
+    20,
+    5,
+    5
+  ],
+  "stage_3_fragment_inputs_verified": true,
+  "seed": "10000 * env + path",
+  "fcfs": [
+    {
+      "rho": 0.5,
+      "observed_mean": 2.0224411478118376,
+      "theoretical_mean": 2.0,
+      "relative_error": 0.011220573905918796
+    },
+    {
+      "rho": 0.9,
+      "observed_mean": 9.944763635711771,
+      "theoretical_mean": 10.000000000000002,
+      "relative_error": 0.005523636428823052
+    },
+    {
+      "rho": 0.95,
+      "observed_mean": 19.38145336220389,
+      "theoretical_mean": 19.999999999999982,
+      "relative_error": 0.030927331889804704
+    }
+  ],
+  "pooled": {
+    "records": 72,
+    "cv_candidates": 15,
+    "selected_params": {
+      "n_estimators": 200,
+      "min_samples_leaf": 20,
+      "max_features": 0.5,
+      "max_depth": null
+    },
+    "best_cv_mse": 254.3450194331451,
+    "train_mse": 198.47057920646205,
+    "val_mse": 211.83208030531483,
+    "val_to_train_ratio": 1.0673223263230027,
+    "learning_curve_points": 5
+  },
+  "scenarios": {
+    "records": 180,
+    "environments": [
+      {
+        "env": 12,
+        "records": 15,
+        "fitted_methods": 10,
+        "ratios_above_3": [
+          "kNN"
+        ]
+      },
+      {
+        "env": 13,
+        "records": 15,
+        "fitted_methods": 10,
+        "ratios_above_3": [
+          "kNN"
+        ]
+      },
+      {
+        "env": 14,
+        "records": 15,
+        "fitted_methods": 10,
+        "ratios_above_3": [
+          "kNN"
+        ]
+      },
+      {
+        "env": 15,
+        "records": 15,
+        "fitted_methods": 10,
+        "ratios_above_3": [
+          "kNN"
+        ]
+      },
+      {
+        "env": 16,
+        "records": 15,
+        "fitted_methods": 10,
+        "ratios_above_3": [
+          "kNN"
+        ]
+      },
+      {
+        "env": 17,
+        "records": 15,
+        "fitted_methods": 10,
+        "ratios_above_3": [
+          "kNN"
+        ]
+      },
+      {
+        "env": 18,
+        "records": 15,
+        "fitted_methods": 10,
+        "ratios_above_3": [
+          "kNN"
+        ]
+      },
+      {
+        "env": 19,
+        "records": 15,
+        "fitted_methods": 10,
+        "ratios_above_3": [
+          "kNN"
+        ]
+      },
+      {
+        "env": 20,
+        "records": 15,
+        "fitted_methods": 10,
+        "ratios_above_3": []
+      },
+      {
+        "env": 21,
+        "records": 15,
+        "fitted_methods": 10,
+        "ratios_above_3": [
+          "kNN"
+        ]
+      },
+      {
+        "env": 22,
+        "records": 15,
+        "fitted_methods": 10,
+        "ratios_above_3": [
+          "kNN"
+        ]
+      },
+      {
+        "env": 23,
+        "records": 15,
+        "fitted_methods": 10,
+        "ratios_above_3": [
+          "kNN"
+        ]
+      }
+    ]
+  },
+  "frozen_params_sha256": {
+    "results_full/validation/best_params_pooled.rob1ntu_rf.json": "9f3afe33af3e75808e85d8ac86827cf309b4ec979718a5b970970ce02cd7b55b",
+    "results_full/validation/best_params_env.rob1ntu_e12.json": "4e1bc61910caebb9c5b97529cc8391567d48590d6333517f729abbb972dfba13",
+    "results_full/validation/best_params_env.rob1ntu_e13.json": "1eb5ec7fcc3bd35f93c9e1b84f495179791a287b1b8d9cfb889b46934b107e60",
+    "results_full/validation/best_params_env.rob1ntu_e14.json": "56fde869d99caa330fca0b90573c2581db4e6bc2d182bdb47abda34e17ece2c4",
+    "results_full/validation/best_params_env.rob1ntu_e15.json": "53cc21788eeff1cd615e522960eb94354c2343a3bd64ca711fd93387ebbe303c",
+    "results_full/validation/best_params_env.rob1ntu_e16.json": "82d0d99026098fa2aa9f804c76c2f4cf25947e0a8c34efae4a44ff7b6018f86e",
+    "results_full/validation/best_params_env.rob1ntu_e17.json": "1204417c16a401b87496d2936c9e0068467b4ca7edf33bdff9b50b215c2405e1",
+    "results_full/validation/best_params_env.rob1ntu_e18.json": "56b74d4beeecad8533624f91ca9f59dd23e3670fc26fb6564155b923bc82dca3",
+    "results_full/validation/best_params_env.rob1ntu_e19.json": "f2878df3b6eeec2cdc25e436778f3a5f318f8a1b2986405b65eff66987b63325",
+    "results_full/validation/best_params_env.rob1ntu_e20.json": "a43ceecf80a80f4b3bdadb1418a9a5fc4f5e0c6e713eb1c26519c338e986f901",
+    "results_full/validation/best_params_env.rob1ntu_e21.json": "6841f9c3743122aa05d6bb9f6fe79ca832cbb6a17a6b6f43fd5374d8e51d6693",
+    "results_full/validation/best_params_env.rob1ntu_e22.json": "d45a980d527b4512ea697c1bbc1d65ce23e5ccd2cd8989106ee66536b18ca122",
+    "results_full/validation/best_params_env.rob1ntu_e23.json": "4e68bc66b9e67a9588a8f11d5e446a354033375613fcf7463c2c529c76405232"
+  }
+}
