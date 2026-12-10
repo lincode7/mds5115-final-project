@@ -101,6 +101,14 @@ def run_one(args):
     return ei, j, X, y, st
 
 
+def fcfs_path_means(path_stats):
+    """Pool the two order streams within each FCFS path for the M/M/1 check."""
+    fcfs = path_stats.loc[path_stats.policy == "FCFS"].copy()
+    fcfs["overall_mean"] = ((fcfs.n_app * fcfs.meanT_app + fcfs.n_dine * fcfs.meanT_dine)
+                            / (fcfs.n_app + fcfs.n_dine))
+    return fcfs
+
+
 def main():
     specs = env_specs()
     jobs = [(ei, spec, j) for ei, spec in enumerate(specs) for j in range(N_PATHS)]
@@ -142,10 +150,10 @@ def main():
 
     # ---- conservation check: pooled FCFS overall mean vs M/M/1 theory ----
     ps = pd.DataFrame(path_stats)
+    fcfs = fcfs_path_means(ps)
     for rho in RHO:
-        f = ps[(ps.rho == rho) & (ps.policy == "FCFS")]
-        tot = (f.n_app * f.meanT_app + f.n_dine * f.meanT_dine) / (f.n_app + f.n_dine)
-        m, th = tot.mean(), f.theory_mean.iloc[0]
+        f = fcfs[fcfs.rho == rho]
+        m, th = f.overall_mean.mean(), f.theory_mean.iloc[0]
         flag = "OK" if abs(m - th) / th < 0.15 else "CHECK"
         print(f"FCFS rho={rho}: overall mean T = {m:.2f} vs theory {th:.2f}  [{flag}]")
     print(f"mu_hat mean over paths: {ps.mu_hat.mean():.3f} (true 1.0)")
