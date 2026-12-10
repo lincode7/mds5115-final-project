@@ -1,0 +1,32 @@
+checkpoint,runner_elapsed_seconds,input
+full_sim,29,simulator
+pooled_hgb_cv,34,canonical grid
+pooled_hgb_fit,43,canonical grid
+e60_cv,372,canonical grid
+e60_fit,43,canonical grid
+e61_cv,1181,canonical grid
+e61_fit,286,canonical grid
+e62_cv,228,canonical grid
+e62_fit,44,canonical grid
+e63_cv,1110,canonical grid
+e63_fit,67,canonical grid
+e64_cv,1237,target training and validation paths
+e64_fit,152,canonical grid
+e65_cv,1453,target training and validation paths
+e65_fit,128,canonical grid
+e66_cv,1039,target training and validation paths
+e66_fit,77,canonical grid
+e67_cv,1456,target training and validation paths
+e67_fit,139,all target paths and path 0 of other environments
+e68_cv,1218,target training and validation paths
+e68_fit,97,all target paths and path 0 of other environments
+e69_cv,1535,target training and validation paths
+e69_fit,230,all target paths and path 0 of other environments
+e70_cv,196,target training and validation paths
+e70_fit,24,all target paths and path 0 of other environments
+e71_cv,1343,target training and validation paths
+e71_fit,87,all target paths and path 0 of other environments
+full_robustness,12,simulator
+full_sweep,31,simulator
+robust_cv,277,robustness grid
+robust_fit,38,robustness grid

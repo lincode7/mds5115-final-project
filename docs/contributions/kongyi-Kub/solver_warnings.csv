@@ -1,0 +1,4 @@
+env,phase,estimator,message
+63,cv,LASSO,"Objective did not converge. You might want to increase the number of iterations, check the scale of the features or consider increasing regularisation. Duality gap: 5.474295e+05, tolerance: 1.173e+04"
+63,fit,LASSO,"Objective did not converge. You might want to increase the number of iterations, check the scale of the features or consider increasing regularisation. Duality gap: 5.474295e+05, tolerance: 1.173e+04"
+63,fit,LASSO,"Objective did not converge. You might want to increase the number of iterations, check the scale of the features or consider increasing regularisation. Duality gap: 1.207046e+05, tolerance: 1.173e+04"
