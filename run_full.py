@@ -14,7 +14,14 @@ Writes <out>/paths.parquet (one row per labeled app order with its A_i feature
 snapshot) and <out>/path_stats.csv (per-path sojourn checks + schema marker).
 Seed convention: 10_000 * env_index + path_index — every scale/grid is
 bit-identical across machines.
+
+--design robustness repeats FCFS, app-thresh5 and dine-protect3 at each load
+and p_app=0.50 on three fresh path blocks. --design sweep compares the two
+threshold families against their nominal settings and FCFS at every regime.
+Both designs keep their inputs and path-level seed provenance in separate
+results directories. --workers optionally caps simulation processes.
 """
+import os
 import sys, time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -50,21 +57,47 @@ RHO = PRESET.get("rho", RHO)
 P_APP = PRESET.get("p_app", P_APP)
 N_PATHS = PRESET["n_paths"]
 N_WARMUP, N_LABELS = PRESET["n_warmup"], PRESET["n_labels"]
-OUT = Path(__file__).parent / PRESET["out"]
+DESIGN = _arg_str("--design", "baseline")
+if DESIGN not in ("baseline", "robustness", "sweep"):
+    raise SystemExit(f"unknown --design {DESIGN!r} (choose baseline, robustness or sweep)")
+out_name = PRESET["out"] if DESIGN == "baseline" else f"{PRESET['out']}_{DESIGN}"
+OUT = Path(__file__).parent / out_name
 OUT.mkdir(exist_ok=True)
-N_ENVS = len(RHO) * len(P_APP) * len(POLICIES)
 
 
 def env_specs():
-    return [dict(rho=rho, p_app=p, c=c, s=s, policy=policy_label(c, s))
+    base = [dict(rho=rho, p_app=p, c=c, s=s, policy=policy_label(c, s))
             for rho in RHO for p in P_APP for c, s in POLICIES]
+    if DESIGN == "baseline":
+        return base
+    if DESIGN == "robustness":
+        return [dict(spec, seed_env=ei, path_offset=rep * N_PATHS, replicate=rep)
+                for ei, spec in enumerate(base)
+                if spec["p_app"] == 0.50 and spec["c"] in (None, "thresh", "dine_protect")
+                for rep in (1, 2, 3)]
+
+    # Use the same FCFS seed for a regime/path across all seven variants.
+    # Skip the baseline block and the three robustness blocks.
+    variants = [(None, 0), ("thresh", 3), ("thresh", 5), ("thresh", 8),
+                ("dine_protect", 2), ("dine_protect", 3), ("dine_protect", 5)]
+    return [dict(spec, c=c, s=s, policy=policy_label(c, s),
+                 seed_env=ei, path_offset=4 * N_PATHS)
+            for ei, spec in enumerate(base) if spec["c"] is None
+            for c, s in variants]
+
+
+N_ENVS = len(env_specs())
+
+
+def path_seed(ei, spec, j):
+    return 10_000 * spec.get("seed_env", ei) + spec.get("path_offset", 0) + j
 
 
 def run_one(args):
     ei, spec, j = args
-    seed = 10_000 * ei + j
     X, y, st = simulate_path(spec["rho"], spec["p_app"], spec["c"], spec["s"],
-                             seed=seed, n_warmup=N_WARMUP, n_app_labels=N_LABELS)
+                             seed=path_seed(ei, spec, j), n_warmup=N_WARMUP,
+                             n_app_labels=N_LABELS)
     return ei, j, X, y, st
 
 
@@ -73,7 +106,7 @@ def main():
     jobs = [(ei, spec, j) for ei, spec in enumerate(specs) for j in range(N_PATHS)]
     t0 = time.perf_counter()
     feat_rows, path_stats = [], []
-    workers = min(16, __import__("os").cpu_count() or 4)
+    workers = int(_arg_str("--workers", min(16, os.cpu_count() or 4)))
     interval = max(1, len(jobs) // 4)
     with ProcessPoolExecutor(max_workers=workers) as ex:
         for k, (ei, j, X, y, st) in enumerate(ex.map(run_one, jobs, chunksize=6)):
@@ -91,6 +124,12 @@ def main():
                           theory_mean=st["theory_mean"],
                           mu_hat=st["mu_hat"], svc_n=st["svc_n"],
                           n_rejected_app=st["n_rejected_app"])
+            if "seed_env" in spec:
+                seed_path = spec["path_offset"] + j
+                ps_row.update(seed_env=spec["seed_env"], seed_path=seed_path,
+                              seed=path_seed(ei, spec, j))
+                if "replicate" in spec:
+                    ps_row["replicate"] = spec["replicate"]
             for ch in ("app", "dine"):
                 ps_row[f"n_{ch}"] = st[ch]["n"]
                 ps_row[f"meanT_{ch}"] = st[ch]["mean"]
