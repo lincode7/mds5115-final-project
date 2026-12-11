@@ -1,0 +1,45 @@
+﻿{
+  "checked_at": "2026-12-09",
+  "schema": "v2-2026-11-30-les-fix",
+  "pooled_methods": [
+    "XGBoost",
+    "LightGBM"
+  ],
+  "pooled_loss_records": 144,
+  "pooled_records_per_method": 72,
+  "pooled_cv_records": 30,
+  "environment_range": [
+    24,
+    35
+  ],
+  "environment_count": 12,
+  "environment_method_records": 180,
+  "records_per_environment": 15,
+  "env_cv_records": 504,
+  "env_overfit_records": 120,
+  "env_overfit_ratio_gt_3": 13,
+  "env_overfit_ratio_gt_3_by_method": {
+    "kNN": 10,
+    "LightGBM": 2,
+    "RandomForest": 1
+  },
+  "pooled_overfit_records": 2,
+  "pooled_overfit_ratio_gt_3": 0,
+  "diagnostics": {
+    "lasso_convergence_warnings": "observed and retained",
+    "ann_max_iteration_warnings": "observed and retained",
+    "manual_adjustment_or_favorable_rerun": false,
+    "held_out_test_evaluated_once_after_parameter_selection": true
+  },
+  "parameter_sha256": {
+    "best_params_pooled.cabbagedog-web.json": "dad1431dc3188c18d31e06a215fc14d6e6951c6f447f886058fb61e03bc48794",
+    "best_params_env.cabbagedog-web.json": "b0c5cf641bd25ab5105fc3538e2fb4291a77fc0203f9bb12d5cbe7575a2b1b30"
+  },
+  "shared_inputs": {
+    "path_stats_rows": 2160,
+    "raw_paths_parquet_committed": false
+  },
+  "stage3_merge_run": false,
+  "coverage_check_passed": true,
+  "all_overfit_ratios_within_suggested_threshold": false
+}
