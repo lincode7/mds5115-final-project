@@ -105,7 +105,9 @@ fig.savefig(FIGS / "figR2_model.png"); plt.close(fig)
 
 # ---- R3: env gap heatmap, trained-scope methods only x (rho x p_app) ----
 SCOPE_FREE = {"RCS", "QLEN", "LES", "HOL"}
-sub = long[~long.method.isin(SCOPE_FREE)]
+# kNN is scenario-only (no L_pooled), so its envgap is all-NaN and pivot_table
+# drops it from the index — keep only rows that actually carry an env gap
+sub = long[~long.method.isin(SCOPE_FREE) & long.envgap.notna()]
 order3 = sub.groupby("method")["envgap"].median().sort_values().index.tolist()
 piv3 = sub.pivot_table(index="method", columns=["rho", "p_app"], values="envgap",
                        aggfunc="median").loc[order3]
