@@ -1,0 +1,8 @@
+{
+  "HGB": {
+    "min_samples_leaf": 10,
+    "max_leaf_nodes": 15,
+    "learning_rate": 0.03,
+    "l2_regularization": 0.1
+  }
+}
