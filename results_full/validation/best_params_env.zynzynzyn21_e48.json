@@ -1,0 +1,51 @@
+{
+  "48": {
+    "Ridge": {
+      "alpha": 10.0
+    },
+    "LASSO": {
+      "alpha": 0.03162277660168379
+    },
+    "HGB": {
+      "min_samples_leaf": 40,
+      "max_leaf_nodes": 15,
+      "learning_rate": 0.2,
+      "l2_regularization": 1.0
+    },
+    "RandomForest": {
+      "n_estimators": 200,
+      "min_samples_leaf": 20,
+      "max_features": 0.8,
+      "max_depth": 12
+    },
+    "XGBoost": {
+      "subsample": 1.0,
+      "n_estimators": 200,
+      "max_depth": 4,
+      "learning_rate": 0.1
+    },
+    "LightGBM": {
+      "num_leaves": 15,
+      "n_estimators": 200,
+      "min_child_samples": 40,
+      "learning_rate": 0.1
+    },
+    "EBM": {
+      "outer_bags": 4,
+      "max_bins": 256,
+      "learning_rate": 0.05
+    },
+    "ANN": {
+      "mlpregressor__learning_rate_init": 0.003,
+      "mlpregressor__hidden_layer_sizes": [
+        64,
+        32
+      ],
+      "mlpregressor__alpha": 1e-05
+    },
+    "kNN": {
+      "kneighborsregressor__weights": "distance",
+      "kneighborsregressor__n_neighbors": 10
+    }
+  }
+}
